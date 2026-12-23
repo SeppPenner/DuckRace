@@ -9,6 +9,8 @@ crack item eggs, throw water balloons and send a pike after the duck in front of
 [![GitHub forks](https://img.shields.io/github/forks/SeppPenner/DuckRace.svg)](https://github.com/SeppPenner/DuckRace/network)
 [![GitHub stars](https://img.shields.io/github/stars/SeppPenner/DuckRace.svg)](https://github.com/SeppPenner/DuckRace/stargazers)
 
+![Rocket start under the DuckRace gate in the Ententeich-Park](docs/images/rocket-start.jpg)
+
 ## Features
 * Six ducks in their own karts: Quietschi, Erpel Edgar, Frieda, Mandarina, Bruno and Kiki
 * Two tracks: Ententeich-Park, a sunny park circuit with a wooden bridge across the pond, and Mühlenbach im Abendrot, a sunset
@@ -21,6 +23,19 @@ crack item eggs, throw water balloons and send a pike after the duck in front of
 * Best race and lap times per track, kept in the browser
 * Keyboard, gamepad and touch controls, a layout for phones in landscape and a fast graphics mode for weaker machines
 * The user interface is in German
+
+## Screenshots
+| Pick a track and a duck | Drifting for a mini turbo |
+| --- | --- |
+| ![Main menu with the track and duck selection](docs/images/menu.jpg) | ![Blue mini turbo sparks while drifting under the feather shield](docs/images/drift.jpg) |
+
+| Mühlenbach im Abendrot | Boosting into the sunset |
+| --- | --- |
+| ![Countdown on the grid of the sunset track](docs/images/sunset-start.jpg) | ![Boost flames at 177 km/h on the sunset track](docs/images/sunset-boost.jpg) |
+
+| Tailwind across the bridge | Results |
+| --- | --- |
+| ![Tailwind trail on the wooden bridge over the pond](docs/images/bridge.jpg) | ![Results after a won race](docs/images/results.jpg) |
 
 ## Controls
 | Action | Keyboard | Gamepad |
