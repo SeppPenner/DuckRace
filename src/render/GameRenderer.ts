@@ -10,9 +10,10 @@ import { EntitiesView } from './entities';
 import {
   type Clouds,
   type Lights,
+  type Sky,
   type Water,
+  applyFog,
   createClouds,
-  createFog,
   createGround,
   createLights,
   createMountains,
@@ -20,8 +21,17 @@ import {
   createWater,
 } from './environment';
 import { type PostFx, createPostFx } from './postfx';
+import { type TrackTheme, themeFor } from './themes';
 import { type TrackView, createTrackView } from './trackView';
-import { disposeTree } from './util';
+
+/** The static scenery of one track. Built on first use and kept, switching tracks is then instant. */
+interface World {
+  group: THREE.Group;
+  water: Water;
+  trackView: TrackView;
+  decor: Decor;
+  theme: TrackTheme;
+}
 
 export type ViewMode = 'menu' | 'race';
 export type RenderQuality = 'high' | 'low';
@@ -34,13 +44,11 @@ export class GameRenderer {
   readonly rig: CameraRig;
   private readonly post: PostFx;
   private readonly lights: Lights;
-  private readonly sky: THREE.Mesh;
+  private readonly sky: Sky;
   private readonly clouds: Clouds;
-  private readonly world = new THREE.Group();
-  private water: Water | null = null;
-  private trackView: TrackView | null = null;
-  private decor: Decor | null = null;
-  private builtTrackId: string | null = null;
+  private readonly fog = new THREE.Fog(0xffffff, 300, 1700);
+  private readonly worlds = new Map<string, World>();
+  private world: World | null = null;
   private entities: EntitiesView | null = null;
   private effects: EffectsView | null = null;
   private race: Race | null = null;
@@ -75,12 +83,12 @@ export class GameRenderer {
 
     this.camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.1, 3000);
     this.rig = new CameraRig(this.camera);
-    this.scene.fog = createFog();
+    this.scene.fog = this.fog;
     this.sky = createSky();
-    this.scene.add(this.sky);
+    this.scene.add(this.sky.mesh);
     this.lights = createLights(this.scene);
     this.clouds = createClouds();
-    this.scene.add(this.clouds.group, createMountains(), this.world);
+    this.scene.add(this.clouds.group);
 
     const { width, height } = this.size();
     this.post = createPostFx(this.renderer, this.scene, this.camera, width, height);
@@ -103,22 +111,34 @@ export class GameRenderer {
   }
 
   private buildWorld(race: Race): void {
-    if (this.builtTrackId === race.track.definition.id) {
+    const id = race.track.definition.id;
+    let world = this.worlds.get(id);
+    if (!world) {
+      const track = race.track;
+      const theme = themeFor(id);
+      const group = new THREE.Group();
+      const water = createWater(track, theme);
+      const trackView = createTrackView(track, race.boostPads);
+      const decor = createDecor(track, theme);
+      group.add(createGround(track, theme), water.mesh, trackView.group, decor.group, createMountains(theme));
+      world = { group, water, trackView, decor, theme };
+      this.worlds.set(id, world);
+      this.scene.add(group);
+    }
+    if (this.world === world) {
       return;
     }
-    for (const child of [...this.world.children]) {
-      this.world.remove(child);
-      disposeTree(child);
+    for (const other of this.worlds.values()) {
+      other.group.visible = other === world;
     }
-    const track = race.track;
-    this.world.add(createGround(track));
-    this.water = createWater(track);
-    this.world.add(this.water.mesh);
-    this.trackView = createTrackView(track, race.boostPads);
-    this.world.add(this.trackView.group);
-    this.decor = createDecor(track);
-    this.world.add(this.decor.group);
-    this.builtTrackId = track.definition.id;
+    this.world = world;
+    const theme = world.theme;
+    this.sky.applyTheme(theme);
+    this.lights.applyTheme(theme);
+    this.clouds.applyTheme(theme);
+    applyFog(this.fog, theme);
+    this.renderer.toneMappingExposure = theme.exposure;
+    this.post.bloom.strength = theme.bloomStrength;
   }
 
   /** Shows a race. `focusId` is the kart the camera follows in race mode. */
@@ -178,12 +198,12 @@ export class GameRenderer {
       this.updateCamera(race, dt);
     }
     if (dt > 0) {
-      this.trackView?.update(dt);
-      this.water?.update(this.time);
-      this.decor?.update(this.time);
+      this.world?.trackView.update(dt);
+      this.world?.water.update(this.time);
+      this.world?.decor.update(this.time);
       this.clouds.update(dt);
     }
-    this.sky.position.copy(this.camera.position);
+    this.sky.mesh.position.copy(this.camera.position);
     if (this.quality === 'high') {
       this.post.composer.render(dt);
     } else {

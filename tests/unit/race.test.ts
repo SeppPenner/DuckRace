@@ -5,7 +5,7 @@ import type { RaceEvent } from '../../src/core/events';
 import { input } from '../../src/core/input';
 import { distance } from '../../src/core/math';
 import { Race, type RaceOptions } from '../../src/core/race';
-import { POND_PARK } from '../../src/core/trackData';
+import { POND_PARK, TRACKS } from '../../src/core/trackData';
 import { OVAL, place, run, skipCountdown } from './helpers';
 
 const allAi = CHARACTERS.map((c) => ({ character: c.id, isPlayer: false }));
@@ -129,6 +129,17 @@ describe('Full races', () => {
     }
     // Two new laps per kart are announced, the first lap starts with "Los".
     expect(ofType(events, 'lap')).toHaveLength(race.karts.length * (race.laps - 1));
+  });
+
+  it.each(TRACKS.map((t) => [t.name, t] as const))('lets the AI field finish on %s', (_name, track) => {
+    const race = new Race({ track, racers: allAi, seed: 77, difficulty: 'normal' });
+    const events = run(race, 400);
+    expect(race.phase).toBe('finished');
+    expect(ofType(events, 'finish')).toHaveLength(6);
+    expect(ofType(events, 'wallHit').length).toBeLessThan(20);
+    for (const kart of race.karts) {
+      expect(kart.finishTime).not.toBeNull();
+    }
   });
 
   it('is deterministic for a seed', () => {

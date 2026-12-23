@@ -11,7 +11,8 @@ crack item eggs, throw water balloons and send a pike after the duck in front of
 
 ## Features
 * Six ducks in their own karts: Quietschi, Erpel Edgar, Frieda, Mandarina, Bruno and Kiki
-* The track Ententeich-Park: a park circuit with a wooden bridge across the pond, boost pads and a grandstand full of cheering ducks
+* Two tracks: Ententeich-Park, a sunny park circuit with a wooden bridge across the pond, and Mühlenbach im Abendrot, a sunset
+  course with glowing lanterns, fireflies and a windmill. Both have boost pads and a grandstand full of cheering ducks
 * Drifting with three mini turbo stages, boost pads and a rocket start for well timed throttle
 * Seven items from the item eggs: bread crumb turbo, water balloon, pike, duckweed, feather shield, mega quack and tailwind
 * Five AI opponents in three difficulties, with items handed out by race position
@@ -62,6 +63,7 @@ For testing and for sharing a setup:
 | Parameter | Meaning |
 | --- | --- |
 | `autostart=1` | Skip the menu and start a race |
+| `track=mill-sunset` | The track: `pond-park` or `mill-sunset` |
 | `character=kiki` | The duck: `quietschi`, `edgar`, `frieda`, `mandarina`, `bruno`, `kiki` |
 | `difficulty=hard` | `easy`, `normal` or `hard` |
 | `laps=1` | Laps per race, 1 to 9 |

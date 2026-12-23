@@ -186,3 +186,17 @@ test('lets Enter activate a focused menu button instead of starting a race', asy
   await expect(page.getByTestId('hud')).toBeVisible();
   expect((await state(page)).player?.character).toBe('frieda');
 });
+
+test('races on the sunset track picked in the menu', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('/?quality=low');
+  await expect(page.getByTestId('menu')).toBeVisible({ timeout: 30_000 });
+  await page.locator('.track[data-id="mill-sunset"]').click();
+  await expect(page.locator('.track[data-id="mill-sunset"]')).toHaveClass(/selected/);
+  await page.getByTestId('start').click();
+  await waitForRacing(page);
+  await page.keyboard.down('ArrowUp');
+  await page.waitForFunction(() => (window.__duckrace?.state().player?.speed ?? 0) > 15, null, { timeout: 20_000 });
+  await page.keyboard.up('ArrowUp');
+  expect(errors).toEqual([]);
+});

@@ -1,5 +1,28 @@
 import type { Character } from '../core/characters';
+import { Track, type TrackDefinition } from '../core/track';
 import { cssColor } from './format';
+
+/** Outline of a track as a small inline SVG for the track selection. */
+export function trackPreviewSvg(definition: TrackDefinition): string {
+  const track = new Track(definition);
+  const xs = track.samples.map((s) => s.pos.x);
+  const ys = track.samples.map((s) => s.pos.y);
+  const minX = Math.min(...xs);
+  const minY = Math.min(...ys);
+  const size = Math.max(Math.max(...xs) - minX, Math.max(...ys) - minY);
+  const pad = size * 0.08;
+  const points = track.samples
+    .filter((_, i) => i % 4 === 0)
+    .map((s) => `${(s.pos.x - minX + pad).toFixed(1)},${(s.pos.y - minY + pad).toFixed(1)}`)
+    .join(' ');
+  const view = `0 0 ${(Math.max(...xs) - minX + pad * 2).toFixed(1)} ${(Math.max(...ys) - minY + pad * 2).toFixed(1)}`;
+  const start = track.samples[0]!.pos;
+  return `<svg viewBox="${view}" class="track-preview" aria-hidden="true">
+    <polygon points="${points}" fill="none" stroke="rgba(10,12,30,0.7)" stroke-width="${(size * 0.075).toFixed(1)}" stroke-linejoin="round"/>
+    <polygon points="${points}" fill="none" stroke="#fff" stroke-width="${(size * 0.04).toFixed(1)}" stroke-linejoin="round"/>
+    <circle cx="${(start.x - minX + pad).toFixed(1)}" cy="${(start.y - minY + pad).toFixed(1)}" r="${(size * 0.045).toFixed(1)}" fill="#ffd23f" stroke="#14162b" stroke-width="${(size * 0.015).toFixed(1)}"/>
+  </svg>`;
+}
 
 /** A small side view of the duck in its kart, as inline SVG for the menus. */
 export function duckAvatarSvg(character: Character): string {

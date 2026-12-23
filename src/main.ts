@@ -1,6 +1,7 @@
 import './styles.css';
 import type { Difficulty } from './core/ai';
 import { CHARACTERS, type CharacterId } from './core/characters';
+import { TRACKS } from './core/trackData';
 import { Game } from './game/Game';
 import type { RaceSettings } from './ui/screens';
 
@@ -20,6 +21,10 @@ function showFatal(root: HTMLElement, message: string): void {
 /** URL parameters for testing and sharing, for example ?autostart=1&character=kiki&laps=1. */
 function readOptions(params: URLSearchParams): ConstructorParameters<typeof Game>[1] {
   const settings: Partial<RaceSettings> = {};
+  const track = params.get('track');
+  if (track && TRACKS.some((t) => t.id === track)) {
+    settings.track = track;
+  }
   const character = params.get('character');
   if (character && CHARACTERS.some((c) => c.id === character)) {
     settings.character = character as CharacterId;

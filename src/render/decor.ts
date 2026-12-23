@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { Rng } from '../core/rng';
 import type { Track } from '../core/track';
 import { WATER_LEVEL, distanceToTrack, groundHeight, pondDistance } from './environment';
+import { glowTexture } from './textures';
+import type { TrackTheme } from './themes';
+import { bridgeSamples } from './trackView';
 import { standard } from './util';
 
 interface Spot {
@@ -65,8 +68,8 @@ export interface Decor {
   update(time: number): void;
 }
 
-/** Trees, bushes, flowers, reeds, lily pads, a duck house, the grandstand and bunting. */
-export function createDecor(track: Track): Decor {
+/** Trees, bushes, flowers, reeds, lily pads, a duck house, the grandstand, bunting and the theme extras. */
+export function createDecor(track: Track, theme: TrackTheme): Decor {
   const group = new THREE.Group();
   const rng = new Rng(2024);
   const dry = (margin: number) => (spot: Spot) =>
@@ -217,10 +220,175 @@ export function createDecor(track: Track): Decor {
   group.add(grandstand.group);
   group.add(createBunting(track));
 
+  const animations: ((time: number) => void)[] = [grandstand.update];
+  if (theme.lanterns) {
+    group.add(createLanterns(track));
+  }
+  if (theme.fireflies) {
+    const fireflies = createFireflies(track, rng);
+    group.add(fireflies.points);
+    animations.push(fireflies.update);
+  }
+  if (theme.windmill) {
+    const windmill = createWindmill(track, rng);
+    group.add(windmill.group);
+    animations.push(windmill.update);
+  }
+
   return {
     group,
     update(time: number) {
-      grandstand.update(time);
+      for (const animate of animations) {
+        animate(time);
+      }
+    },
+  };
+}
+
+/** Warm lanterns on both sides of the track. Their halos are additive sprites that the bloom picks up. */
+function createLanterns(track: Track): THREE.Object3D {
+  const group = new THREE.Group();
+  const bridge = bridgeSamples(track);
+  const posts: { position: THREE.Vector3; scale: THREE.Vector3; yaw: number }[] = [];
+  const lamps: { position: THREE.Vector3; scale: THREE.Vector3; yaw: number }[] = [];
+  const halos: number[] = [];
+  let side = 1;
+  for (let s = 10; s < track.length; s += 24) {
+    const index = Math.floor(s / track.spacing) % track.samples.length;
+    side = -side;
+    const lateral = side * (track.wallDistance + (bridge[index] ? 0.25 : 3.4));
+    const p = track.toWorld(s, lateral);
+    const height = bridge[index] ? 3.2 : 4.6;
+    posts.push({ position: new THREE.Vector3(p.x, height / 2, p.y), scale: new THREE.Vector3(1, height, 1), yaw: 0 });
+    lamps.push({ position: new THREE.Vector3(p.x, height + 0.3, p.y), scale: new THREE.Vector3(1, 1, 1), yaw: 0 });
+    halos.push(p.x, height + 0.3, p.y);
+  }
+  group.add(instanced(new THREE.CylinderGeometry(0.12, 0.16, 1, 6), standard(0x2b2420, { metalness: 0.4, roughness: 0.5 }), posts));
+  group.add(
+    instanced(
+      new THREE.SphereGeometry(0.45, 12, 10),
+      new THREE.MeshStandardMaterial({ color: 0xffe2a0, emissive: 0xffb050, emissiveIntensity: 3.2 }),
+      lamps,
+      false,
+    ),
+  );
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(halos, 3));
+  const points = new THREE.Points(
+    geometry,
+    new THREE.PointsMaterial({
+      map: glowTexture(),
+      color: 0xffb860,
+      size: 5,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: 0.75,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }),
+  );
+  group.add(points);
+  return group;
+}
+
+/** Glowing fireflies that drift above the grass and the pond. */
+function createFireflies(track: Track, rng: Rng): { points: THREE.Points; update(time: number): void } {
+  const count = 260;
+  const base: { x: number; y: number; z: number; phase: number; speed: number }[] = [];
+  while (base.length < count) {
+    const s = rng.range(0, track.length);
+    const lateral = (rng.next() < 0.5 ? -1 : 1) * rng.range(track.wallDistance + 3, track.wallDistance + 45);
+    const p = track.toWorld(s, lateral);
+    base.push({ x: p.x, y: rng.range(0.6, 3.5), z: p.y, phase: rng.range(0, Math.PI * 2), speed: rng.range(0.3, 0.9) });
+  }
+  const positions = new Float32Array(count * 3);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
+  const points = new THREE.Points(
+    geometry,
+    new THREE.PointsMaterial({
+      map: glowTexture(),
+      color: 0xd8ff7a,
+      size: 1.1,
+      sizeAttenuation: true,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }),
+  );
+  points.frustumCulled = false;
+  const update = (time: number): void => {
+    base.forEach((f, i) => {
+      const t = time * f.speed + f.phase;
+      positions[i * 3] = f.x + Math.sin(t * 1.3) * 2.2;
+      positions[i * 3 + 1] = f.y + Math.sin(t * 2.1) * 0.6;
+      positions[i * 3 + 2] = f.z + Math.cos(t * 1.1) * 2.2;
+    });
+    geometry.attributes.position!.needsUpdate = true;
+    (points.material as THREE.PointsMaterial).opacity = 0.65 + Math.sin(time * 3) * 0.2;
+  };
+  update(0);
+  return { points, update };
+}
+
+/** A windmill in the infield with turning sails. */
+function createWindmill(track: Track, rng: Rng): { group: THREE.Group; update(time: number): void } {
+  const group = new THREE.Group();
+  const start = track.pointAt(0);
+  let spot = { x: 0, z: 0 };
+  let best = -Infinity;
+  for (let i = 0; i < 400; i++) {
+    const x = rng.range(-200, 200);
+    const z = rng.range(-150, 100);
+    const d = distanceToTrack(track, x, z, 2);
+    if (d < track.wallDistance + 16 || minPondDistance(track, x, z) < 1.4) {
+      continue;
+    }
+    // Prefer a spot that is inside the loop and visible from the start straight.
+    const score = -Math.abs(d - (track.wallDistance + 30)) - Math.hypot(x - start.x, z - start.y) * 0.05;
+    if (score > best) {
+      best = score;
+      spot = { x, z };
+    }
+  }
+  const wall = standard(0xf1e6d2, { roughness: 0.85 });
+  const tower = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 4.8, 16, 10), wall);
+  tower.position.y = 8;
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(4.2, 4.5, 10), standard(0x8c2f2f, { roughness: 0.7 }));
+  cap.position.y = 18.2;
+  const door = new THREE.Mesh(new THREE.BoxGeometry(2, 3.2, 0.3), standard(0x5a3a22));
+  door.position.set(0, 1.6, 4.55);
+  const windowGlow = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.4, 0.3), new THREE.MeshStandardMaterial({ color: 0xffd28a, emissive: 0xffa040, emissiveIntensity: 2.5 }));
+  windowGlow.position.set(0, 10, 3.6);
+  const hub = new THREE.Group();
+  hub.position.set(0, 15, 4.2);
+  const wood = standard(0x6b4a30, { roughness: 0.8 });
+  const sailCloth = standard(0xfaf3e6, { roughness: 0.9, side: THREE.DoubleSide });
+  for (let i = 0; i < 4; i++) {
+    const arm = new THREE.Group();
+    arm.rotation.z = (i * Math.PI) / 2;
+    const spar = new THREE.Mesh(new THREE.BoxGeometry(0.4, 12, 0.3), wood);
+    spar.position.y = 6;
+    const sail = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 9), sailCloth);
+    sail.position.set(1.4, 7, 0.1);
+    arm.add(spar, sail);
+    hub.add(arm);
+  }
+  const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1.4, 10), wood);
+  axle.rotation.x = Math.PI / 2;
+  hub.add(axle);
+  group.add(tower, cap, door, windowGlow, hub);
+  group.position.set(spot.x, groundHeight(track, spot.x, spot.z), spot.z);
+  // Turn the sails towards the start straight.
+  group.rotation.y = Math.atan2(start.x - spot.x, start.y - spot.z);
+  group.traverse((child) => {
+    child.castShadow = true;
+    child.receiveShadow = true;
+  });
+  return {
+    group,
+    update(time: number) {
+      hub.rotation.z = -time * 0.6;
     },
   };
 }

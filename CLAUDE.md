@@ -15,7 +15,8 @@ Layout:
   `trackData.ts` (the track definitions), `constants.ts` (all tuning values), `events.ts` (what the
   simulation reports to the view), `rng.ts` (seeded random numbers).
 - `src/render/`: Three.js. `GameRenderer.ts` owns renderer, scene and post processing and builds the
-  static world once per track (`environment.ts`, `trackView.ts`, `decor.ts`). `entities.ts` keeps
+  static world once per track (`environment.ts`, `trackView.ts`, `decor.ts`) and keeps it for the
+  next visit. `themes.ts` holds the look of each track (sky, light, fog, water, extras like lanterns). `entities.ts` keeps
   karts, projectiles, hazards and eggs in sync with the race, `effects.ts` turns events into
   particles (`particles.ts`), `camera.ts` is the chase and menu camera, `postfx.ts` bloom and speed blur.
 - `src/ui/`: HUD, menus and results as plain DOM, `format.ts` holds the pure formatting helpers.
@@ -46,8 +47,11 @@ npm run test:coverage
   `Rng`, never `Math.random`. The renderer may use `Math.random` for pure decoration.
 - Coverage thresholds in `vite.config.ts` apply to `src/core`, `src/ui/format.ts` and
   `src/game/inputMapping.ts`. New game rules get unit tests that simulate them headless.
+- A new track needs an entry in `TRACKS` and a theme in `themes.ts`. The track tests run for every
+  track: no corner tighter than the barrier allows, distant parts of the loop never share a barrier,
+  eggs and pads on dry road, and a full AI race that finishes.
 - `window.__duckrace` exposes `state()`, `setTimeScale`, `setAutopilot` and `giveItem` for tests and
-  debugging. URL parameters (`autostart`, `autopilot`, `speed`, `seed`, `laps`, `character`,
+  debugging. URL parameters (`autostart`, `autopilot`, `speed`, `seed`, `track`, `laps`, `character`,
   `difficulty`, `quality`) are listed in the README.
 - To look at the game, take screenshots with Playwright against `npm run dev` and look at them,
   a passing test does not show that the graphics are right.

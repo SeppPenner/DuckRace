@@ -1,12 +1,14 @@
 import type { Difficulty } from '../core/ai';
 import { CHARACTERS, type CharacterId, characterById } from '../core/characters';
 import type { Race } from '../core/race';
-import { duckAvatarSvg } from './avatar';
+import { TRACKS } from '../core/trackData';
+import { duckAvatarSvg, trackPreviewSvg } from './avatar';
 import { cssColor, formatGap, formatTime, placeClass } from './format';
 
 export type Quality = 'high' | 'low';
 
 export interface RaceSettings {
+  track: string;
   character: CharacterId;
   difficulty: Difficulty;
   laps: number;
@@ -20,6 +22,7 @@ export interface ScreenHandlers {
   onMenu(): void;
   onToggleMute(): boolean;
   onQuality(quality: Quality): void;
+  onTrack(trackId: string): void;
   onInteract(): void;
 }
 
@@ -32,7 +35,7 @@ const DIFFICULTIES: { id: Difficulty; label: string }[] = [
 const LAP_OPTIONS = [1, 3, 5];
 
 function loadSettings(): RaceSettings {
-  const fallback: RaceSettings = { character: 'quietschi', difficulty: 'normal', laps: 3, quality: 'high' };
+  const fallback: RaceSettings = { track: TRACKS[0]!.id, character: 'quietschi', difficulty: 'normal', laps: 3, quality: 'high' };
   try {
     const raw = window.localStorage.getItem(SETTINGS_KEY);
     if (!raw) {
@@ -40,6 +43,7 @@ function loadSettings(): RaceSettings {
     }
     const parsed = JSON.parse(raw) as Partial<RaceSettings>;
     return {
+      track: TRACKS.some((t) => t.id === parsed.track) ? parsed.track! : fallback.track,
       character: CHARACTERS.some((c) => c.id === parsed.character) ? parsed.character! : fallback.character,
       difficulty: DIFFICULTIES.some((d) => d.id === parsed.difficulty) ? parsed.difficulty! : fallback.difficulty,
       laps: LAP_OPTIONS.includes(parsed.laps ?? 0) ? parsed.laps! : fallback.laps,
@@ -79,7 +83,9 @@ export class Screens {
     this.menu.innerHTML = `
       <div class="menu-panel">
         <h1 class="logo"><span class="logo-duck">Duck</span><span class="logo-race">Race</span></h1>
-        <p class="subtitle">Das große Entenrennen im Ententeich-Park</p>
+        <p class="subtitle">Das große Entenrennen</p>
+        <h2>Strecke</h2>
+        <div class="tracks" role="radiogroup" aria-label="Strecke"></div>
         <h2>Wähle deine Ente</h2>
         <div class="characters" role="radiogroup" aria-label="Ente"></div>
         <div class="options">
@@ -144,6 +150,10 @@ export class Screens {
   }
 
   private buildMenu(): void {
+    const tracks = this.menu.querySelector<HTMLElement>('.tracks')!;
+    tracks.innerHTML = TRACKS.map(
+      (t) => `<button class="track" role="radio" data-id="${t.id}">${trackPreviewSvg(t)}<span class="track-name">${t.name}</span></button>`,
+    ).join('');
     const characters = this.menu.querySelector<HTMLElement>('.characters')!;
     characters.innerHTML = CHARACTERS.map(
       (c) => `
@@ -189,6 +199,11 @@ export class Screens {
       button.classList.toggle('selected', selected);
       button.setAttribute('aria-checked', String(selected));
     });
+    this.menu.querySelectorAll<HTMLButtonElement>('.track').forEach((button) => {
+      const selected = button.dataset.id === this.settings.track;
+      button.classList.toggle('selected', selected);
+      button.setAttribute('aria-checked', String(selected));
+    });
     const mark = (selector: string, value: string): void => {
       this.menu.querySelectorAll<HTMLButtonElement>(`${selector} button`).forEach((b) => b.classList.toggle('active', b.dataset.value === value));
     };
@@ -201,6 +216,17 @@ export class Screens {
   }
 
   private wire(): void {
+    this.menu.querySelectorAll<HTMLButtonElement>('.track').forEach((button) => {
+      button.addEventListener('click', () => {
+        this.handlers.onInteract();
+        const id = button.dataset.id!;
+        if (id !== this.settings.track) {
+          this.settings.track = id;
+          this.refreshMenu();
+          this.handlers.onTrack(id);
+        }
+      });
+    });
     this.menu.querySelectorAll<HTMLButtonElement>('.character').forEach((button) => {
       button.addEventListener('click', () => {
         this.handlers.onInteract();

@@ -5,7 +5,8 @@ import type { RaceEvent } from '../core/events';
 import { type DriverInput, NO_INPUT } from '../core/input';
 import { Race, type RacerSetup } from '../core/race';
 import { Rng } from '../core/rng';
-import { POND_PARK } from '../core/trackData';
+import type { TrackDefinition } from '../core/track';
+import { TRACKS } from '../core/trackData';
 import { GameRenderer } from '../render/GameRenderer';
 import { Hud } from '../ui/hud';
 import { type RaceSettings, Screens } from '../ui/screens';
@@ -71,6 +72,7 @@ export class Game {
       onMenu: () => this.toMenu(),
       onToggleMute: () => this.sound.toggleMute(),
       onQuality: (quality) => this.renderer.setQuality(quality),
+      onTrack: () => this.showDemo(),
       onInteract: () => {
         this.sound.unlock();
         this.sound.click();
@@ -98,9 +100,19 @@ export class Game {
     requestAnimationFrame(this.frame);
   }
 
+  private trackFor(id: string): TrackDefinition {
+    return TRACKS.find((t) => t.id === id) ?? TRACKS[0]!;
+  }
+
+  /** The AI race behind the menu runs on the selected track. */
+  private showDemo(): void {
+    this.race = this.createDemoRace();
+    this.renderer.attach(this.race, null, 'menu');
+  }
+
   private createDemoRace(): Race {
     const race = new Race({
-      track: POND_PARK,
+      track: this.trackFor(this.screens.settings.track),
       racers: CHARACTERS.map((c) => ({ character: c.id, isPlayer: false })),
       laps: 50,
       seed: this.seed++,
@@ -126,7 +138,7 @@ export class Game {
     this.lastSettings = { ...settings };
     const seed = this.seed++;
     this.race = new Race({
-      track: POND_PARK,
+      track: this.trackFor(settings.track),
       racers: this.racers(settings.character, new Rng(seed)),
       laps: settings.laps,
       seed,
@@ -154,8 +166,7 @@ export class Game {
     this.mode = 'menu';
     this.playerId = null;
     this.hud.hide();
-    this.race = this.createDemoRace();
-    this.renderer.attach(this.race, null, 'menu');
+    this.showDemo();
     this.screens.showMenu();
     this.setTouchVisible(false);
   }
@@ -206,8 +217,7 @@ export class Game {
     }
 
     if (this.mode === 'menu' && this.race.phase === 'finished') {
-      this.race = this.createDemoRace();
-      this.renderer.attach(this.race, null, 'menu');
+      this.showDemo();
     }
 
     if (this.resultsTimer !== null && this.mode === 'race') {

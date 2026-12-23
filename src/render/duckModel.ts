@@ -143,9 +143,11 @@ export function createDuckKart(character: Character): DuckKartModel {
   const duck = new THREE.Group();
   body.add(duck);
   const shiny = c.body === c.head;
-  const bodyMaterial = standard(c.body, { roughness: shiny ? 0.28 : 0.6 });
-  const headMaterial = standard(c.head, { roughness: shiny ? 0.28 : 0.5 });
-  const wingMaterial = standard(c.wing, { roughness: 0.55 });
+  // A little self illumination keeps the feathers bright on the shadow side, a cartoon look.
+  const glow = (hex: number): THREE.Color => new THREE.Color(hex).multiplyScalar(0.14);
+  const bodyMaterial = standard(c.body, { roughness: shiny ? 0.28 : 0.6, emissive: glow(c.body) });
+  const headMaterial = standard(c.head, { roughness: shiny ? 0.28 : 0.5, emissive: glow(c.head) });
+  const wingMaterial = standard(c.wing, { roughness: 0.55, emissive: glow(c.wing) });
   const beakMaterial = standard(c.beak, { roughness: 0.4 });
 
   const torso = mesh(new THREE.SphereGeometry(0.62, 24, 18), bodyMaterial, -0.25, 1.25, 0);

@@ -2,11 +2,10 @@ import * as THREE from 'three';
 import { smoothstep } from '../core/math';
 import { Rng } from '../core/rng';
 import { type PondDefinition, type Track } from '../core/track';
+import type { TrackTheme } from './themes';
 import { fbm, standard } from './util';
 
-export const SUN_DIRECTION = new THREE.Vector3(-0.45, 0.85, 0.35).normalize();
 export const WATER_LEVEL = -0.9;
-const HORIZON = new THREE.Color(0xcfe8ff);
 
 /** Normalised elliptic distance from a pond centre, 1 on the shore line. */
 export function pondDistance(pond: PondDefinition, x: number, z: number): number {
@@ -51,17 +50,23 @@ export function groundHeight(track: Track, x: number, z: number, trackDistance?:
   return h;
 }
 
-export function createSky(): THREE.Mesh {
+export interface Sky {
+  mesh: THREE.Mesh;
+  applyTheme(theme: TrackTheme): void;
+}
+
+export function createSky(): Sky {
   const geometry = new THREE.SphereGeometry(1400, 32, 16);
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     fog: false,
     uniforms: {
-      uTop: { value: new THREE.Color(0x2f7fd6) },
-      uHorizon: { value: HORIZON.clone() },
-      uBottom: { value: new THREE.Color(0x9cc7a0) },
-      uSunDir: { value: SUN_DIRECTION.clone() },
+      uTop: { value: new THREE.Color() },
+      uHorizon: { value: new THREE.Color() },
+      uBottom: { value: new THREE.Color() },
+      uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+      uSunGlow: { value: 1 },
     },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
@@ -76,6 +81,7 @@ export function createSky(): THREE.Mesh {
       uniform vec3 uHorizon;
       uniform vec3 uBottom;
       uniform vec3 uSunDir;
+      uniform float uSunGlow;
       varying vec3 vDir;
       void main() {
         vec3 dir = normalize(vDir);
@@ -83,7 +89,8 @@ export function createSky(): THREE.Mesh {
         vec3 col = mix(uHorizon, uTop, pow(max(h, 0.0), 0.55));
         col = mix(col, uBottom, 1.0 - smoothstep(-0.25, 0.0, h));
         float sun = max(dot(dir, uSunDir), 0.0);
-        col += vec3(1.0, 0.82, 0.55) * pow(sun, 24.0) * 0.35;
+        col += vec3(1.0, 0.82, 0.55) * pow(sun, 24.0) * 0.35 * uSunGlow;
+        col += vec3(1.0, 0.75, 0.45) * pow(sun, 6.0) * 0.12 * max(uSunGlow - 1.0, 0.0);
         col += vec3(1.0, 0.97, 0.88) * pow(sun, 900.0) * 6.0;
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
@@ -94,7 +101,17 @@ export function createSky(): THREE.Mesh {
   const sky = new THREE.Mesh(geometry, material);
   sky.renderOrder = -10;
   sky.frustumCulled = false;
-  return sky;
+  return {
+    mesh: sky,
+    applyTheme(theme: TrackTheme) {
+      const u = material.uniforms;
+      (u.uTop!.value as THREE.Color).setHex(theme.skyTop);
+      (u.uHorizon!.value as THREE.Color).setHex(theme.skyHorizon);
+      (u.uBottom!.value as THREE.Color).setHex(theme.skyBottom);
+      (u.uSunDir!.value as THREE.Vector3).copy(theme.sunDirection);
+      u.uSunGlow!.value = theme.sunGlow;
+    },
+  };
 }
 
 export interface Lights {
@@ -102,6 +119,7 @@ export interface Lights {
   hemisphere: THREE.HemisphereLight;
   /** Moves the shadow frustum along with the camera focus. */
   follow(target: THREE.Vector3): void;
+  applyTheme(theme: TrackTheme): void;
 }
 
 export function createLights(scene: THREE.Scene): Lights {
@@ -122,38 +140,51 @@ export function createLights(scene: THREE.Scene): Lights {
   sun.shadow.normalBias = 0.6;
   scene.add(sun);
   scene.add(sun.target);
+  const direction = new THREE.Vector3(0, 1, 0);
   return {
     sun,
     hemisphere,
+    applyTheme(theme: TrackTheme) {
+      direction.copy(theme.sunDirection);
+      sun.color.setHex(theme.sunColor);
+      sun.intensity = theme.sunIntensity;
+      hemisphere.color.setHex(theme.hemiSky);
+      hemisphere.groundColor.setHex(theme.hemiGround);
+      hemisphere.intensity = theme.hemiIntensity;
+    },
     follow(target: THREE.Vector3) {
       // Snap to texel sized steps so the shadow edges do not shimmer while driving.
       const step = 140 / 2048;
       const x = Math.round(target.x / step) * step;
       const z = Math.round(target.z / step) * step;
       sun.target.position.set(x, 0, z);
-      sun.position.set(x + SUN_DIRECTION.x * 200, SUN_DIRECTION.y * 200, z + SUN_DIRECTION.z * 200);
+      // A low evening sun still needs its shadow camera above the scene.
+      const up = Math.max(direction.y, 0.35);
+      sun.position.set(x + direction.x * 200, up * 200, z + direction.z * 200);
     },
   };
 }
 
-export function createFog(): THREE.Fog {
-  return new THREE.Fog(HORIZON.clone(), 300, 1700);
+export function applyFog(fog: THREE.Fog, theme: TrackTheme): void {
+  fog.color.setHex(theme.skyHorizon);
+  fog.near = theme.fogNear;
+  fog.far = theme.fogFar;
 }
 
 /** The terrain mesh with vertex colours: grass, worn grass near the road, sand at the shores, mud below water. */
-export function createGround(track: Track): THREE.Group {
+export function createGround(track: Track, theme: TrackTheme): THREE.Group {
   const segments = 220;
   const geometry = new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE, segments, segments);
   geometry.rotateX(-Math.PI / 2);
   geometry.translate(GROUND_CENTER.x, 0, GROUND_CENTER.z);
   const position = geometry.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(position.count * 3);
-  const grassA = new THREE.Color(0x5fae3e);
-  const grassB = new THREE.Color(0x87c34a);
-  const worn = new THREE.Color(0x6f9a3a);
+  const grassA = new THREE.Color(theme.grassA);
+  const grassB = new THREE.Color(theme.grassB);
+  const worn = grassA.clone().lerp(new THREE.Color(0x8a7a40), 0.3);
   const sand = new THREE.Color(0xe3cf92);
   const mud = new THREE.Color(0x3d5a4a);
-  const hill = new THREE.Color(0xa7c25a);
+  const hill = new THREE.Color(theme.hill);
   const c = new THREE.Color();
 
   for (let i = 0; i < position.count; i++) {
@@ -192,7 +223,7 @@ export function createGround(track: Track): THREE.Group {
 
   const outerGeometry = new THREE.RingGeometry(500, 3200, 64, 1);
   outerGeometry.rotateX(-Math.PI / 2);
-  const outer = new THREE.Mesh(outerGeometry, new THREE.MeshStandardMaterial({ color: 0x79b84a, roughness: 1 }));
+  const outer = new THREE.Mesh(outerGeometry, new THREE.MeshStandardMaterial({ color: grassA.clone().lerp(grassB, 0.5), roughness: 1 }));
   outer.position.set(GROUND_CENTER.x, -0.4, GROUND_CENTER.z);
 
   const group = new THREE.Group();
@@ -205,14 +236,14 @@ export interface Water {
   update(time: number): void;
 }
 
-export function createWater(track: Track): Water {
+export function createWater(track: Track, theme: TrackTheme): Water {
   const group = new THREE.Group();
   const uniforms = {
     uTime: { value: 0 },
-    uSunDir: { value: SUN_DIRECTION.clone() },
-    uDeep: { value: new THREE.Color(0x0f5f85) },
-    uShallow: { value: new THREE.Color(0x26a3c4) },
-    uSky: { value: new THREE.Color(0x9fd6f2) },
+    uSunDir: { value: theme.sunDirection.clone() },
+    uDeep: { value: new THREE.Color(theme.waterDeep) },
+    uShallow: { value: new THREE.Color(theme.waterShallow) },
+    uSky: { value: new THREE.Color(theme.waterSky) },
   };
   const material = new THREE.ShaderMaterial({
     uniforms,
@@ -275,6 +306,7 @@ export function createWater(track: Track): Water {
 export interface Clouds {
   group: THREE.Group;
   update(dt: number): void;
+  applyTheme(theme: TrackTheme): void;
 }
 
 export function createClouds(): Clouds {
@@ -309,14 +341,18 @@ export function createClouds(): Clouds {
     update(dt: number) {
       group.rotation.y += dt * 0.004;
     },
+    applyTheme(theme: TrackTheme) {
+      material.color.setHex(theme.cloudColor);
+      material.emissive.setHex(theme.cloudEmissive);
+    },
   };
 }
 
 /** Low poly mountains on the horizon. */
-export function createMountains(): THREE.Group {
+export function createMountains(theme: TrackTheme): THREE.Group {
   const group = new THREE.Group();
   const rng = new Rng(31);
-  const colors = [0x6d9bc3, 0x7aa6c9, 0x86b2d0, 0x5f8fb8];
+  const colors = theme.mountainColors;
   for (let i = 0; i < 46; i++) {
     const angle = (i / 46) * Math.PI * 2 + rng.range(-0.05, 0.05);
     const radius = rng.range(950, 1150);

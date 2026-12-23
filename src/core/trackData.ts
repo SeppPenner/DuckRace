@@ -46,4 +46,36 @@ export const POND_PARK: TrackDefinition = {
   ],
 };
 
-export const TRACKS: TrackDefinition[] = [POND_PARK];
+export const MILL_SUNSET: TrackDefinition = {
+  id: 'mill-sunset',
+  name: 'Mühlenbach im Abendrot',
+  points: [
+    [-150, 70],
+    [-50, 78],
+    [40, 70],
+    [110, 40],
+    [150, -15],
+    [150, -80],
+    [110, -125],
+    [50, -120],
+    [15, -80],
+    [-25, -45],
+    [-75, -60],
+    [-110, -110],
+    [-170, -125],
+    [-215, -80],
+    [-220, -10],
+    [-200, 45],
+  ],
+  roadWidth: 18,
+  shoulder: 7,
+  itemRows: [0.2, 0.5, 0.78],
+  boostPads: [
+    { at: 0.08, lateral: 0 },
+    { at: 0.42, lateral: 0 },
+    { at: 0.86, lateral: -3 },
+  ],
+  ponds: [{ center: [-60, 12], radiusX: 58, radiusZ: 28 }],
+};
+
+export const TRACKS: TrackDefinition[] = [POND_PARK, MILL_SUNSET];
