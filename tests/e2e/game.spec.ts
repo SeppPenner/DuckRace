@@ -1,0 +1,165 @@
+import { type Page, expect, test } from '@playwright/test';
+
+interface HookState {
+  mode: string;
+  phase: string;
+  time: number;
+  laps: number;
+  karts: number;
+  projectiles: number;
+  hazards: number;
+  fps: number;
+  player: { character: string; place: number; lap: number; speed: number; item: string | null; finished: boolean; x: number; z: number } | null;
+}
+
+declare global {
+  interface Window {
+    __duckrace?: {
+      state(): HookState;
+      setTimeScale(scale: number): void;
+      setAutopilot(enabled: boolean): void;
+      giveItem(item: string): void;
+    };
+  }
+}
+
+function state(page: Page): Promise<HookState> {
+  return page.evaluate(() => window.__duckrace!.state());
+}
+
+/** Collects console errors and uncaught exceptions of a page. */
+function trackErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') {
+      errors.push(message.text());
+    }
+  });
+  page.on('pageerror', (error) => errors.push(error.message));
+  return errors;
+}
+
+async function waitForRacing(page: Page): Promise<void> {
+  await page.waitForFunction(() => window.__duckrace?.state().phase === 'racing' && window.__duckrace.state().mode === 'race', null, {
+    timeout: 30_000,
+  });
+}
+
+test('shows the menu with six ducks and a living 3D scene', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('/');
+  const menu = page.getByTestId('menu');
+  await expect(menu).toBeVisible({ timeout: 30_000 });
+  await expect(menu.locator('.character')).toHaveCount(6);
+  await expect(menu.locator('.character.selected')).toHaveCount(1);
+  await expect(page.getByTestId('start')).toBeVisible();
+  await page.waitForFunction(() => (window.__duckrace?.state().time ?? 0) > 1);
+
+  // The demo race runs behind the menu: two screenshots a moment apart differ,
+  // and a rendered scene does not compress down to a blank image.
+  const canvas = page.locator('canvas.game-canvas');
+  const first = await canvas.screenshot();
+  await page.waitForTimeout(700);
+  const second = await canvas.screenshot();
+  expect(first.equals(second)).toBe(false);
+  expect(first.length).toBeGreaterThan(40_000);
+  expect(errors).toEqual([]);
+});
+
+test('starts a race with the chosen duck and drives', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('/?quality=low');
+  await expect(page.getByTestId('menu')).toBeVisible({ timeout: 30_000 });
+  await page.locator('.character[data-id="kiki"]').click();
+  await expect(page.locator('.character[data-id="kiki"]')).toHaveClass(/selected/);
+  await page.locator('.difficulty button[data-value="easy"]').click();
+  await page.locator('.laps button[data-value="1"]').click();
+  await page.getByTestId('start').click();
+
+  await expect(page.getByTestId('hud')).toBeVisible();
+  await expect(page.getByTestId('menu')).toBeHidden();
+  let current = await state(page);
+  expect(current.mode).toBe('race');
+  expect(current.player?.character).toBe('kiki');
+  expect(current.laps).toBe(1);
+  await expect(page.getByTestId('countdown')).toHaveText(/[321]|LOS!/, { timeout: 10_000 });
+
+  await waitForRacing(page);
+  const start = await state(page);
+  await page.keyboard.down('ArrowUp');
+  await page.waitForFunction(() => (window.__duckrace?.state().player?.speed ?? 0) > 15, null, { timeout: 20_000 });
+  await page.keyboard.up('ArrowUp');
+  current = await state(page);
+  const moved = Math.hypot(current.player!.x - start.player!.x, current.player!.z - start.player!.z);
+  expect(moved).toBeGreaterThan(5);
+  await expect(page.getByTestId('lap')).toHaveText('RUNDE 1/1');
+  expect(errors).toEqual([]);
+});
+
+test('pauses and resumes with Escape', async ({ page }) => {
+  await page.goto('/?autostart=1&quality=low');
+  await waitForRacing(page);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('pause')).toBeVisible();
+  const paused = await state(page);
+  expect(paused.mode).toBe('paused');
+  await page.waitForTimeout(500);
+  expect((await state(page)).time).toBe(paused.time);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('pause')).toBeHidden();
+  await page.waitForFunction((t) => (window.__duckrace?.state().time ?? 0) > t, paused.time);
+});
+
+test('fires an item', async ({ page }) => {
+  await page.goto('/?autostart=1&quality=low');
+  await waitForRacing(page);
+  await page.evaluate(() => window.__duckrace!.giveItem('balloon'));
+  await expect(page.getByTestId('item-slot')).toHaveClass(/ready/);
+  await page.keyboard.down('ArrowUp');
+  await page.keyboard.press('KeyE');
+  await page.waitForFunction(() => window.__duckrace?.state().player?.item === null);
+  await page.evaluate(() => window.__duckrace!.giveItem('duckweed'));
+  await page.keyboard.press('KeyE');
+  await page.waitForFunction(() => (window.__duckrace?.state().hazards ?? 0) > 0);
+  await page.keyboard.up('ArrowUp');
+});
+
+test('finishes a race on autopilot, shows the results and restarts', async ({ page }) => {
+  test.setTimeout(150_000);
+  const errors = trackErrors(page);
+  await page.goto('/?autostart=1&autopilot=1&laps=1&speed=8&quality=low&seed=4');
+  const results = page.getByTestId('results');
+  await expect(results).toBeVisible({ timeout: 120_000 });
+  await expect(results.locator('tr')).toHaveCount(6);
+  await expect(results.locator('tr.me')).toHaveCount(1);
+  const finished = await state(page);
+  expect(finished.mode).toBe('results');
+  expect(finished.player?.finished).toBe(true);
+
+  await page.getByTestId('again').click();
+  await expect(results).toBeHidden();
+  expect((await state(page)).mode).toBe('race');
+
+  await waitForRacing(page);
+  await page.keyboard.press('Escape');
+  await page.getByTestId('pause').getByText('Hauptmenü').click();
+  await expect(page.getByTestId('menu')).toBeVisible();
+  expect((await state(page)).mode).toBe('menu');
+  expect(errors).toEqual([]);
+});
+
+test('remembers the settings and the sound switch', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByTestId('menu')).toBeVisible({ timeout: 30_000 });
+  await page.locator('.quality button[data-value="low"]').click();
+  await page.locator('.character[data-id="bruno"]').click();
+  const mute = page.locator('.mute-button');
+  const before = await mute.textContent();
+  await mute.click();
+  await expect(mute).not.toHaveText(before ?? '');
+  await page.reload();
+  await expect(page.getByTestId('menu')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.quality button[data-value="low"]')).toHaveClass(/active/);
+  await expect(page.locator('.character[data-id="bruno"]')).toHaveClass(/selected/);
+  await expect(page.locator('.mute-button')).not.toHaveText(before ?? '');
+});

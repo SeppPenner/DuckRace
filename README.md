@@ -46,10 +46,15 @@ npm test                 # unit tests of the simulation
 npm run test:coverage    # the same with a coverage report and thresholds
 npm run typecheck
 npm run lint
+npx playwright install chromium   # once, for the browser tests
+npm run test:e2e         # Playwright drives the real game in Chromium
+npm run check            # all of the above in one go
 ```
 
 The whole race logic (track, kart physics, drifting, items, AI, laps and the finish) lives in `src/core` and does not
-depend on the browser, so the unit tests can simulate complete races.
+depend on the browser, so the unit tests can simulate complete races. The browser tests start the built game, pick a duck,
+drive, pause, fire items and let the autopilot finish a race up to the results screen. GitHub Actions runs everything on
+every push.
 
 ## URL parameters
 For testing and for sharing a setup:

@@ -33,6 +33,8 @@ export class Game {
   private readonly screens: Screens;
   private readonly sound = new Sound();
   private readonly keys = new Set<string>();
+  /** Keys pressed since the last simulation step, so that a tap shorter than a frame still counts. */
+  private readonly tapped = new Set<string>();
   private readonly touch: TouchState = { left: false, right: false, brake: false, drift: false, item: false };
   private touchEnabled = false;
   private touchPad: HTMLElement | null = null;
@@ -139,6 +141,7 @@ export class Game {
     this.accumulator = 0;
     this.resultsTimer = null;
     this.keys.clear();
+    this.tapped.clear();
     this.sound.startEngine();
     this.setTouchVisible(true);
   }
@@ -162,6 +165,7 @@ export class Game {
     } else if (!paused && this.mode === 'paused') {
       this.mode = 'race';
       this.screens.showPause(false);
+      this.tapped.clear();
       this.last = performance.now();
     }
   }
@@ -180,6 +184,7 @@ export class Game {
       let steps = 0;
       while (this.accumulator >= PHYSICS_DT && steps < MAX_STEPS_PER_FRAME) {
         this.lastInput = this.currentInput();
+        this.tapped.clear();
         this.race.step(PHYSICS_DT, this.lastInput);
         this.handleEvents(this.race.drainEvents());
         this.accumulator -= PHYSICS_DT;
@@ -247,7 +252,8 @@ export class Game {
         pads.push(pad);
       }
     }
-    return inputFrom(this.keys, pads, this.touchEnabled ? this.touch : undefined);
+    const keys = this.tapped.size > 0 ? new Set([...this.keys, ...this.tapped]) : this.keys;
+    return inputFrom(keys, pads, this.touchEnabled ? this.touch : undefined);
   }
 
   private bindKeys(): void {
@@ -261,6 +267,7 @@ export class Game {
         return;
       }
       this.keys.add(e.code);
+      this.tapped.add(e.code);
       switch (e.code) {
         case 'Escape':
         case 'KeyP':
@@ -339,6 +346,8 @@ export class Game {
           time: this.race.time,
           laps: this.race.laps,
           karts: this.race.karts.length,
+          projectiles: this.race.projectiles.length,
+          hazards: this.race.hazards.length,
           fps: Math.round(this.fps),
           render: this.renderer.stats(),
           player: player
