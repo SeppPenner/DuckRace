@@ -1,4 +1,4 @@
-import { type Page, expect, test } from '@playwright/test';
+import { type Page, devices, expect, test } from '@playwright/test';
 
 interface HookState {
   mode: string;
@@ -203,4 +203,35 @@ test('races on the sunset track picked in the menu', async ({ page }) => {
   await page.waitForFunction(() => (window.__duckrace?.state().player?.speed ?? 0) > 15, null, { timeout: 20_000 });
   await page.keyboard.up('ArrowUp');
   expect(errors).toEqual([]);
+});
+
+test.describe('on a phone', () => {
+  const phone = devices['Pixel 7 landscape'];
+  // The browser type comes from the project, a describe block cannot switch it.
+  test.use({
+    viewport: phone.viewport,
+    userAgent: phone.userAgent,
+    deviceScaleFactor: phone.deviceScaleFactor,
+    isMobile: phone.isMobile,
+    hasTouch: phone.hasTouch,
+  });
+
+  test('shows touch buttons, accelerates on its own and steers by touch', async ({ page }) => {
+    const errors = trackErrors(page);
+    await page.goto('/?quality=low');
+    await expect(page.getByTestId('start')).toBeInViewport({ timeout: 30_000 });
+    await page.getByTestId('start').tap();
+    await waitForRacing(page);
+    const pad = page.locator('.touch');
+    await expect(pad).toBeVisible();
+    await page.waitForFunction(() => (window.__duckrace?.state().player?.speed ?? 0) > 15, null, { timeout: 20_000 });
+    const before = await state(page);
+    const right = page.locator('.touch button[data-key="right"]');
+    const box = (await right.boundingBox())!;
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await page.locator('.touch button[data-key="brake"]').dispatchEvent('pointerdown');
+    await page.waitForFunction((v) => (window.__duckrace?.state().player?.speed ?? 99) < v, before.player!.speed - 5, { timeout: 10_000 });
+    await page.locator('.touch button[data-key="brake"]').dispatchEvent('pointerup');
+    expect(errors).toEqual([]);
+  });
 });
