@@ -9,6 +9,7 @@ interface HookState {
   projectiles: number;
   hazards: number;
   fps: number;
+  audio: { context: string; music: boolean; engine: boolean };
   player: { character: string; place: number; lap: number; speed: number; item: string | null; finished: boolean; x: number; z: number } | null;
 }
 
@@ -86,6 +87,8 @@ test('starts a race with the chosen duck and drives', async ({ page }) => {
 
   await waitForRacing(page);
   const start = await state(page);
+  // Clicking start is a user gesture, so the synthesised sound is allowed to run.
+  expect(start.audio).toEqual({ context: 'running', music: true, engine: true });
   await page.keyboard.down('ArrowUp');
   await page.waitForFunction(() => (window.__duckrace?.state().player?.speed ?? 0) > 15, null, { timeout: 20_000 });
   await page.keyboard.up('ArrowUp');
@@ -103,6 +106,7 @@ test('pauses and resumes with Escape', async ({ page }) => {
   await expect(page.getByTestId('pause')).toBeVisible();
   const paused = await state(page);
   expect(paused.mode).toBe('paused');
+  expect(paused.audio.music).toBe(false);
   await page.waitForTimeout(500);
   expect((await state(page)).time).toBe(paused.time);
   await page.keyboard.press('Escape');

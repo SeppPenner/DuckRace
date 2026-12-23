@@ -20,7 +20,7 @@ Layout:
   karts, projectiles, hazards and eggs in sync with the race, `effects.ts` turns events into
   particles (`particles.ts`), `camera.ts` is the chase and menu camera, `postfx.ts` bloom and speed blur.
 - `src/ui/`: HUD, menus and results as plain DOM, `format.ts` holds the pure formatting helpers.
-- `src/audio/audio.ts`: Web Audio synthesis of every sound.
+- `src/audio/`: Web Audio synthesis of every sound (`audio.ts`) and the race music sequencer (`music.ts`).
 - `src/game/`: `Game.ts` runs the frame loop and glues everything together, `inputMapping.ts` maps
   keyboard, gamepad and touch to a `DriverInput`.
 - `tests/unit/`: Vitest. `tests/e2e/`: Playwright.

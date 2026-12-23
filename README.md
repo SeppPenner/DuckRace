@@ -17,6 +17,7 @@ crack item eggs, throw water balloons and send a pike after the duck in front of
 * Seven items from the item eggs: bread crumb turbo, water balloon, pike, duckweed, feather shield, mega quack and tailwind
 * Five AI opponents in three difficulties, with items handed out by race position
 * Bloom, speed blur, particles for sparks, flames, splashes and feathers, skid marks and animated water
+* Synthesised sound: engine, quacks, item sounds and race music that speeds up in the final lap
 * Keyboard, gamepad and touch controls, a fast graphics mode for weaker machines
 * The user interface is in German
 

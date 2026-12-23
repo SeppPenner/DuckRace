@@ -1,4 +1,8 @@
 import type { RaceEvent } from '../core/events';
+import { Music } from './music';
+
+export const MUSIC_BPM = 140;
+export const FINAL_LAP_BPM = 158;
 
 const MUTE_KEY = 'duckrace.muted';
 
@@ -14,6 +18,9 @@ export class Sound {
   private muted: boolean;
   /** The race wants the engine sound, it starts as soon as the audio context exists. */
   private engineWanted = false;
+  private music: Music | null = null;
+  private musicWanted = false;
+  private musicBpm = MUSIC_BPM;
 
   constructor() {
     let stored: string | null;
@@ -27,6 +34,11 @@ export class Sound {
 
   get isMuted(): boolean {
     return this.muted;
+  }
+
+  /** For the test hook: is the audio running, and are music and engine on. */
+  status(): { context: string; music: boolean; engine: boolean } {
+    return { context: this.ctx?.state ?? 'none', music: this.music?.playing ?? false, engine: this.engine !== null };
   }
 
   /** Call from a user gesture. Safe to call often. */
@@ -63,6 +75,30 @@ export class Sound {
     if (this.engineWanted) {
       this.startEngine();
     }
+    if (this.musicWanted) {
+      this.startMusic(this.musicBpm);
+    }
+  }
+
+  startMusic(bpm = MUSIC_BPM): void {
+    this.musicWanted = true;
+    this.musicBpm = bpm;
+    if (!this.ctx || !this.master || !this.noise) {
+      return;
+    }
+    this.music ??= new Music(this.ctx, this.master, this.noise);
+    this.music.setTempo(bpm);
+    this.music.start();
+  }
+
+  stopMusic(): void {
+    this.musicWanted = false;
+    this.music?.stop();
+  }
+
+  setMusicTempo(bpm: number): void {
+    this.musicBpm = bpm;
+    this.music?.setTempo(bpm);
   }
 
   toggleMute(): boolean {

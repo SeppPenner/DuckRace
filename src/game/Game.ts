@@ -1,4 +1,4 @@
-import { Sound } from '../audio/audio';
+import { FINAL_LAP_BPM, MUSIC_BPM, Sound } from '../audio/audio';
 import { CHARACTERS, type CharacterId } from '../core/characters';
 import { KART, PHYSICS_DT } from '../core/constants';
 import type { RaceEvent } from '../core/events';
@@ -158,11 +158,13 @@ export class Game {
     this.keys.clear();
     this.tapped.clear();
     this.sound.startEngine();
+    this.sound.startMusic(MUSIC_BPM);
     this.setTouchVisible(true);
   }
 
   toMenu(): void {
     this.sound.stopEngine();
+    this.sound.stopMusic();
     this.mode = 'menu';
     this.playerId = null;
     this.hud.hide();
@@ -183,9 +185,11 @@ export class Game {
       this.mode = 'paused';
       this.screens.showPause(true);
       this.sound.updateEngine(0, 0, false);
+      this.sound.stopMusic();
     } else if (!paused && this.mode === 'paused') {
       this.mode = 'race';
       this.screens.showPause(false);
+      this.sound.startMusic(this.race.player && this.race.player.lap >= this.race.laps ? FINAL_LAP_BPM : MUSIC_BPM);
       this.tapped.clear();
       this.last = performance.now();
     }
@@ -256,6 +260,10 @@ export class Game {
       this.sound.play(event, this.playerId);
       if (event.type === 'finish' && event.kartId === this.playerId) {
         this.resultsTimer = RESULTS_DELAY;
+        this.sound.setMusicTempo(MUSIC_BPM);
+      }
+      if (event.type === 'lap' && event.kartId === this.playerId && event.lap === this.race.laps) {
+        this.sound.setMusicTempo(FINAL_LAP_BPM);
       }
       if ((event.type === 'raceOver' || event.type === 'finish') && this.mode === 'results') {
         this.screens.updateResults(this.race, this.playerId, this.race.phase === 'finished');
@@ -394,6 +402,7 @@ export class Game {
           projectiles: this.race.projectiles.length,
           hazards: this.race.hazards.length,
           fps: Math.round(this.fps),
+          audio: this.sound.status(),
           render: this.renderer.stats(),
           player: player
             ? {
