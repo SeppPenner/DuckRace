@@ -540,7 +540,8 @@ kbd {
 
 .results-table .gap {
   font-size: 14px;
-  opacity: 0.7;
+  /* Dim the text only, an opacity would also dim the row background of this cell. */
+  color: rgba(255, 255, 255, 0.7);
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
