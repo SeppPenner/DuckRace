@@ -56,6 +56,10 @@ export class Game {
   private fps = 60;
   private lastSettings: RaceSettings;
   private lastRecord: RecordResult | null = null;
+  /** Seeds of the menu demo races, kept apart from the race seeds so that browsing does not change races. */
+  private demoSeed = 1;
+  private rouletteTick = 0;
+  private rouletteTicks = 0;
 
   constructor(root: HTMLElement, options: GameOptions = {}) {
     this.timeScale = options.timeScale ?? 1;
@@ -117,7 +121,7 @@ export class Game {
       track: this.trackFor(this.screens.settings.track),
       racers: CHARACTERS.map((c) => ({ character: c.id, isPlayer: false })),
       laps: 50,
-      seed: this.seed++,
+      seed: this.demoSeed++,
       difficulty: 'hard',
       countdown: 0.01,
     });
@@ -189,10 +193,11 @@ export class Game {
       this.screens.showPause(true);
       this.sound.updateEngine(0, 0, false);
       this.sound.stopMusic();
+      this.rouletteTick = 0;
     } else if (!paused && this.mode === 'paused') {
       this.mode = 'race';
       this.screens.showPause(false);
-      this.sound.startMusic(this.race.player && this.race.player.lap >= this.race.laps ? FINAL_LAP_BPM : MUSIC_BPM);
+      this.sound.startMusic(this.musicTempo());
       this.tapped.clear();
       this.last = performance.now();
     }
@@ -247,8 +252,32 @@ export class Game {
     const player = this.race.player;
     if (player && this.mode !== 'paused' && this.mode !== 'menu') {
       this.sound.updateEngine(player.speed / KART.maxSpeed, player.finished ? 0.3 : this.lastInput.throttle, player.boosting);
+      this.sound.setMusicTempo(this.musicTempo());
+      this.tickRoulette(real);
     }
   };
+
+  /** The music runs faster from the moment the player starts the final lap until the finish. */
+  private musicTempo(): number {
+    const player = this.race.player;
+    const finalLap = player !== undefined && this.race.racing && !player.finished && player.lap >= this.race.laps;
+    return finalLap ? FINAL_LAP_BPM : MUSIC_BPM;
+  }
+
+  /** Roulette ticks follow the simulation, so they stop with a pause or a new race. */
+  private tickRoulette(dt: number): void {
+    const player = this.race.player;
+    if (!player || player.rouletteTimer <= 0) {
+      this.rouletteTick = 0;
+      this.rouletteTicks = 0;
+      return;
+    }
+    this.rouletteTick -= dt * this.timeScale;
+    if (this.rouletteTick <= 0) {
+      this.sound.tick(this.rouletteTicks++);
+      this.rouletteTick = 0.085;
+    }
+  }
 
   private handleEvents(events: RaceEvent[]): void {
     if (events.length === 0) {
@@ -268,10 +297,6 @@ export class Game {
         this.lastRecord = this.autopilot
           ? null
           : submitRecord(this.race.track.definition.id, event.time, player.lapTimes, this.race.laps === RACE_LAPS, browserStorage());
-        this.sound.setMusicTempo(MUSIC_BPM);
-      }
-      if (event.type === 'lap' && event.kartId === this.playerId && event.lap === this.race.laps) {
-        this.sound.setMusicTempo(FINAL_LAP_BPM);
       }
       if ((event.type === 'raceOver' || event.type === 'finish') && this.mode === 'results') {
         this.screens.updateResults(this.race, this.playerId, this.race.phase === 'finished');
@@ -404,6 +429,7 @@ export class Game {
         return {
           mode: this.mode,
           phase: this.race.phase,
+          track: this.race.track.definition.id,
           time: this.race.time,
           laps: this.race.laps,
           karts: this.race.karts.length,
@@ -422,6 +448,7 @@ export class Game {
                 finished: player.finished,
                 x: player.pos.x,
                 z: player.pos.y,
+                heading: player.heading,
                 boosting: player.boosting,
                 drifting: player.drifting,
               }

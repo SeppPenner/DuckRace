@@ -3,6 +3,7 @@ import { type Page, devices, expect, test } from '@playwright/test';
 interface HookState {
   mode: string;
   phase: string;
+  track: string;
   time: number;
   laps: number;
   karts: number;
@@ -10,7 +11,17 @@ interface HookState {
   hazards: number;
   fps: number;
   audio: { context: string; music: boolean; engine: boolean };
-  player: { character: string; place: number; lap: number; speed: number; item: string | null; finished: boolean; x: number; z: number } | null;
+  player: {
+    character: string;
+    place: number;
+    lap: number;
+    speed: number;
+    item: string | null;
+    finished: boolean;
+    x: number;
+    z: number;
+    heading: number;
+  } | null;
 }
 
 declare global {
@@ -197,11 +208,22 @@ test('races on the sunset track picked in the menu', async ({ page }) => {
   await expect(page.getByTestId('menu')).toBeVisible({ timeout: 30_000 });
   await page.locator('.track[data-id="mill-sunset"]').click();
   await expect(page.locator('.track[data-id="mill-sunset"]')).toHaveClass(/selected/);
+  // The demo behind the menu switches to the picked track right away.
+  expect((await state(page)).track).toBe('mill-sunset');
   await page.getByTestId('start').click();
   await waitForRacing(page);
+  expect((await state(page)).track).toBe('mill-sunset');
   await page.keyboard.down('ArrowUp');
   await page.waitForFunction(() => (window.__duckrace?.state().player?.speed ?? 0) > 15, null, { timeout: 20_000 });
   await page.keyboard.up('ArrowUp');
+
+  // Back to the park: the cached world of the first track comes back.
+  await page.keyboard.press('Escape');
+  await page.getByTestId('pause').getByText('Hauptmenü').click();
+  await page.locator('.track[data-id="pond-park"]').click();
+  await page.getByTestId('start').click();
+  await waitForRacing(page);
+  expect((await state(page)).track).toBe('pond-park');
   expect(errors).toEqual([]);
 });
 
@@ -243,10 +265,14 @@ test.describe('on a phone', () => {
     const pad = page.locator('.touch');
     await expect(pad).toBeVisible();
     await page.waitForFunction(() => (window.__duckrace?.state().player?.speed ?? 0) > 15, null, { timeout: 20_000 });
-    const before = await state(page);
+    // Holding the right button over several steps turns the kart to the right (growing heading).
     const right = page.locator('.touch button[data-key="right"]');
-    const box = (await right.boundingBox())!;
-    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    const headingBefore = (await state(page)).player!.heading;
+    await right.dispatchEvent('pointerdown');
+    await page.waitForFunction((h) => (window.__duckrace?.state().player?.heading ?? h) > h + 0.25, headingBefore, { timeout: 10_000 });
+    await right.dispatchEvent('pointerup');
+
+    const before = await state(page);
     await page.locator('.touch button[data-key="brake"]').dispatchEvent('pointerdown');
     await page.waitForFunction((v) => (window.__duckrace?.state().player?.speed ?? 99) < v, before.player!.speed - 5, { timeout: 10_000 });
     await page.locator('.touch button[data-key="brake"]').dispatchEvent('pointerup');

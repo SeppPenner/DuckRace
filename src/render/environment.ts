@@ -158,9 +158,14 @@ export function createLights(scene: THREE.Scene): Lights {
       const x = Math.round(target.x / step) * step;
       const z = Math.round(target.z / step) * step;
       sun.target.position.set(x, 0, z);
-      // A low evening sun still needs its shadow camera above the scene.
-      const up = Math.max(direction.y, 0.35);
-      sun.position.set(x + direction.x * 200, up * 200, z + direction.z * 200);
+      // Move along the true sun direction until the light is high enough above the scene,
+      // so that a low evening sun keeps its angle and casts long shadows.
+      const distance = Math.max(200, 70 / Math.max(direction.y, 0.05));
+      sun.position.set(x + direction.x * distance, direction.y * distance, z + direction.z * distance);
+      if (cam.far !== distance + 200) {
+        cam.far = distance + 200;
+        cam.updateProjectionMatrix();
+      }
     },
   };
 }

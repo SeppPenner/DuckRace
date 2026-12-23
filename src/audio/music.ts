@@ -83,15 +83,19 @@ export class Music {
   }
 
   private schedule(): void {
-    // A background tab can stall the timer for a long time, then skip ahead instead of catching up.
-    if (this.nextTime < this.ctx.currentTime - 0.2) {
-      this.nextTime = this.ctx.currentTime + 0.05;
+    // Steps whose time already passed are skipped, playing them late would bunch them together.
+    while (this.nextTime < this.ctx.currentTime) {
+      this.advance();
     }
     while (this.nextTime < this.ctx.currentTime + 0.12) {
       this.playStep(this.step, this.nextTime);
-      this.nextTime += 60 / this.bpm / 2;
-      this.step = (this.step + 1) % (STEPS_PER_BAR * CHORDS.length);
+      this.advance();
     }
+  }
+
+  private advance(): void {
+    this.nextTime += 60 / this.bpm / 2;
+    this.step = (this.step + 1) % (STEPS_PER_BAR * CHORDS.length);
   }
 
   private playStep(step: number, time: number): void {

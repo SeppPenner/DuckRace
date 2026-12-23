@@ -262,7 +262,8 @@ export class EntitiesView {
     model.scarfTail.rotation.z = -0.15 - speedRatio * 0.5;
     model.scarfTail.rotation.x = Math.sin(time * (10 + speedRatio * 18) + kart.id) * (0.15 + speedRatio * 0.35);
 
-    model.shield.visible = kart.shieldTimer > 0 || kart.tailwindTimer > 0;
+    // A faded kart in front of the camera drops its bubble, the additive shader cannot fade per kart.
+    model.shield.visible = (kart.shieldTimer > 0 || kart.tailwindTimer > 0) && view.opacity > 0.6;
     if (model.shield.visible) {
       const pulse = 1 + Math.sin(time * 6) * 0.03;
       model.shield.scale.set(1.25 * pulse, pulse, pulse);
@@ -300,6 +301,12 @@ export class EntitiesView {
   private setOpacity(view: KartView, opacity: number): void {
     if (Math.abs(opacity - view.opacity) < 0.01) {
       return;
+    }
+    const castShadow = opacity > 0.9;
+    if (castShadow !== view.opacity > 0.9) {
+      view.model.body.traverse((child) => {
+        child.castShadow = castShadow;
+      });
     }
     view.opacity = opacity;
     for (const material of view.materials) {

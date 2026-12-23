@@ -254,6 +254,11 @@ export class Sound {
     this.engine.gain.gain.setTargetAtTime(0.05 + Math.max(0, throttle) * 0.05 + (boosting ? 0.03 : 0), t, 0.1);
   }
 
+  /** One tick of the item roulette, the game calls it while the roulette spins. */
+  tick(index: number): void {
+    this.tone('square', 1500 + (index % 12) * 40, 1500 + (index % 12) * 40, 0.03, 0.05, 0, 3000);
+  }
+
   click(): void {
     this.tone('triangle', 900, 700, 0.06, 0.18);
   }
@@ -274,10 +279,6 @@ export class Sound {
         if (mine(event.kartId)) {
           this.hiss(0.15, 0.2, 4000, 9000, 'highpass');
           [660, 880, 1100, 1320].forEach((f, i) => this.tone('triangle', f, f, 0.07, 0.12, i * 0.05));
-          // The item roulette ticks while it spins, a little faster towards the end.
-          for (let i = 0, t = 0.2; t < 1.05; i++, t += 0.09 - i * 0.003) {
-            this.tone('square', 1500 + i * 40, 1500 + i * 40, 0.03, 0.05, t, 3000);
-          }
         }
         break;
       case 'itemReady':

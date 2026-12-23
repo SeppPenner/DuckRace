@@ -37,9 +37,12 @@ export class EffectsView {
   private readonly rings: Ring[] = [];
   private readonly skids: THREE.InstancedMesh;
   private skidIndex = 0;
-  private skidTimer = 0;
+  /** Where the last skid mark of each drifting wheel was laid, marks follow the path by distance. */
+  private readonly skidTrail = new Map<string, THREE.Vector3>();
   private readonly tmp = new THREE.Vector3();
   private readonly tmp2 = new THREE.Vector3();
+  private readonly skidPosition = new THREE.Vector3();
+  private readonly one = new THREE.Vector3(1, 1, 1);
   private readonly matrix = new THREE.Matrix4();
   private readonly quaternion = new THREE.Quaternion();
   /** Shake requests for the camera, consumed by the renderer. */
@@ -274,10 +277,34 @@ export class EffectsView {
     ring.mesh.visible = true;
   }
 
+  /** Lays marks every metre between the last mark and `position`, independent of the frame rate. */
+  private layTrail(key: string, position: THREE.Vector3, heading: number): void {
+    const last = this.skidTrail.get(key);
+    if (!last) {
+      this.addSkid(position, heading);
+      this.skidTrail.set(key, position.clone());
+      return;
+    }
+    const distance = last.distanceTo(position);
+    if (distance > 12) {
+      // A jump, for example a new race: start a fresh trail.
+      last.copy(position);
+      return;
+    }
+    const steps = Math.min(12, Math.floor(distance));
+    if (steps === 0) {
+      return;
+    }
+    for (let i = 1; i <= steps; i++) {
+      this.addSkid(this.tmp2.copy(last).lerp(position, i / steps), heading);
+    }
+    last.copy(position);
+  }
+
   private addSkid(position: THREE.Vector3, heading: number): void {
     this.quaternion.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, -heading);
-    this.tmp2.set(position.x, ROAD_Y + 0.025, position.z);
-    this.matrix.compose(this.tmp2, this.quaternion, new THREE.Vector3(1, 1, 1));
+    this.skidPosition.set(position.x, ROAD_Y + 0.025, position.z);
+    this.matrix.compose(this.skidPosition, this.quaternion, this.one);
     this.skids.setMatrixAt(this.skidIndex, this.matrix);
     this.skidIndex = (this.skidIndex + 1) % 900;
     this.skids.count = Math.min(900, this.skids.count + 1);
@@ -286,11 +313,6 @@ export class EffectsView {
 
   /** Continuous effects that depend on the kart states, called once per frame. */
   update(dt: number, time: number): void {
-    this.skidTimer += dt;
-    const laySkids = this.skidTimer > 0.03;
-    if (laySkids) {
-      this.skidTimer = 0;
-    }
     for (const kart of this.race.karts) {
       const model = this.entities.modelOf(kart.id);
       const pose = this.entities.poseOf(kart.id);
@@ -299,8 +321,13 @@ export class EffectsView {
       }
       if (kart.drifting) {
         const color = TIER_COLORS[kart.driftTier]!;
-        for (const wheel of model.rearWheels) {
+        model.rearWheels.forEach((wheel, wheelIndex) => {
           this.worldOf(wheel, this.tmp);
+          if (kart.surface !== 'grass') {
+            this.layTrail(`${kart.id}:${wheelIndex}`, this.tmp, pose.heading + kart.visualYaw);
+          } else {
+            this.skidTrail.delete(`${kart.id}:${wheelIndex}`);
+          }
           // Before the first tier only a faint wisp of tyre smoke, the sparks are the show.
           const count = kart.driftTier > 0 ? 3 : this.rng.next() < 0.35 ? 1 : 0;
           for (let i = 0; i < count; i++) {
@@ -320,10 +347,10 @@ export class EffectsView {
               drag: 2,
             });
           }
-          if (laySkids && kart.surface !== 'grass') {
-            this.addSkid(this.tmp, pose.heading + kart.visualYaw);
-          }
-        }
+        });
+      } else {
+        this.skidTrail.delete(`${kart.id}:0`);
+        this.skidTrail.delete(`${kart.id}:1`);
       }
       if (kart.boosting) {
         const windy = kart.tailwindTimer > 0;

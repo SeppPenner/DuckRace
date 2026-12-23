@@ -1050,6 +1050,19 @@ kbd {
   }
 }
 
+@media (pointer: coarse) and (max-height: 520px) {
+  .hud-minimap {
+    top: 100px;
+  }
+}
+
+/* Very low touch screens: the map would collide with the buttons. */
+@media (pointer: coarse) and (max-height: 340px) {
+  .hud-minimap {
+    display: none;
+  }
+}
+
 /* Phones in landscape: little height, so everything gets compact. */
 @media (max-height: 520px) {
   .menu-panel {
@@ -1169,7 +1182,6 @@ kbd {
   }
 
   .hud-minimap {
-    top: 116px;
     width: 96px;
     height: 96px;
   }
