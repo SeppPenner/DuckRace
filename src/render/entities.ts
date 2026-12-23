@@ -23,6 +23,26 @@ interface KartView {
   tag: THREE.Sprite | null;
   pose: KartPose;
   lean: number;
+  /** Materials of the model, faded out when the kart gets right in front of the camera. */
+  materials: THREE.Material[];
+  opacity: number;
+}
+
+/**
+ * Materials of a kart model, prepared for fading. Dithered transparency (alpha
+ * hash) needs no sorting, so the nested parts of the model never show through
+ * each other, and at full opacity it discards nothing.
+ */
+function materialsOf(model: DuckKartModel): THREE.Material[] {
+  const found = new Set<THREE.Material>();
+  model.body.traverse((child) => {
+    const material = (child as THREE.Mesh).material;
+    for (const m of Array.isArray(material) ? material : material ? [material] : []) {
+      m.alphaHash = true;
+      found.add(m);
+    }
+  });
+  return [...found];
 }
 
 function nameTag(text: string, color: number): THREE.Sprite {
@@ -143,9 +163,11 @@ export class EntitiesView {
   private readonly hazards = new Map<number, THREE.Group>();
   private readonly eggs: { mesh: THREE.Mesh; glow: THREE.Sprite; material: THREE.MeshStandardMaterial; shown: number }[] = [];
   private readonly race: Race;
+  private readonly focusId: number | null;
 
   constructor(race: Race, focusId: number | null) {
     this.race = race;
+    this.focusId = focusId;
     for (const kart of race.karts) {
       const character = characterById(kart.character);
       const model = createDuckKart(character);
@@ -154,7 +176,15 @@ export class EntitiesView {
         model.root.add(tag);
       }
       this.group.add(model.root);
-      this.karts.push({ kart, model, tag, pose: { position: new THREE.Vector3(), heading: kart.heading, turnRate: 0 }, lean: 0 });
+      this.karts.push({
+        kart,
+        model,
+        tag,
+        pose: { position: new THREE.Vector3(), heading: kart.heading, turnRate: 0 },
+        lean: 0,
+        materials: materialsOf(model),
+        opacity: 1,
+      });
     }
     const geometry = eggGeometry();
     const glow = glowTexture();
@@ -194,6 +224,7 @@ export class EntitiesView {
     for (const view of this.karts) {
       this.updateKart(view, alpha, dt, time, cameraPosition);
     }
+    this.fadeKartsInFrontOfTheCamera(cameraPosition);
     this.syncProjectiles(alpha, time);
     this.syncHazards(time);
     this.updateEggs(dt, time);
@@ -248,6 +279,31 @@ export class EntitiesView {
     if (view.tag) {
       const distance = cameraPosition.distanceTo(view.pose.position);
       view.tag.visible = distance < 70 && distance > 14;
+    }
+  }
+
+  /** Karts clearly closer to the camera than the followed one fade out instead of hiding the race. */
+  private fadeKartsInFrontOfTheCamera(cameraPosition: THREE.Vector3): void {
+    const focus = this.karts.find((v) => v.kart.id === this.focusId);
+    const focusDistance = focus ? cameraPosition.distanceTo(focus.pose.position) : 0;
+    for (const view of this.karts) {
+      if (view === focus || !focus) {
+        this.setOpacity(view, 1);
+        continue;
+      }
+      const distance = cameraPosition.distanceTo(view.pose.position);
+      const opacity = distance < focusDistance - 1 ? clamp((distance - 2) / Math.max(1, focusDistance - 3), 0.2, 1) : 1;
+      this.setOpacity(view, opacity);
+    }
+  }
+
+  private setOpacity(view: KartView, opacity: number): void {
+    if (Math.abs(opacity - view.opacity) < 0.01) {
+      return;
+    }
+    view.opacity = opacity;
+    for (const material of view.materials) {
+      material.opacity = opacity;
     }
   }
 

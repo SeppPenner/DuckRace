@@ -50,7 +50,8 @@ export class EffectsView {
     this.entities = entities;
     this.group.add(this.glow.points, this.solid.points);
 
-    const skidGeometry = new THREE.PlaneGeometry(0.9, 0.3);
+    // Long enough to overlap at top speed, so that the marks form a continuous line.
+    const skidGeometry = new THREE.PlaneGeometry(1.4, 0.3);
     skidGeometry.rotateX(-Math.PI / 2);
     this.skids = new THREE.InstancedMesh(
       skidGeometry,
@@ -300,7 +301,8 @@ export class EffectsView {
         const color = TIER_COLORS[kart.driftTier]!;
         for (const wheel of model.rearWheels) {
           this.worldOf(wheel, this.tmp);
-          const count = kart.driftTier > 0 ? 3 : 1;
+          // Before the first tier only a faint wisp of tyre smoke, the sparks are the show.
+          const count = kart.driftTier > 0 ? 3 : this.rng.next() < 0.35 ? 1 : 0;
           for (let i = 0; i < count; i++) {
             (kart.driftTier > 0 ? this.glow : this.solid).emit({
               x: this.tmp.x,
@@ -309,11 +311,11 @@ export class EffectsView {
               vx: this.r(-3, 3),
               vy: this.r(1, 4),
               vz: this.r(-3, 3),
-              life: kart.driftTier > 0 ? this.r(0.15, 0.35) : this.r(0.3, 0.5),
-              size: kart.driftTier > 0 ? this.r(0.25, 0.45) : this.r(0.25, 0.4),
-              sizeEnd: kart.driftTier > 0 ? 0.05 : 0.8,
+              life: kart.driftTier > 0 ? this.r(0.15, 0.35) : this.r(0.25, 0.4),
+              size: kart.driftTier > 0 ? this.r(0.25, 0.45) : this.r(0.15, 0.25),
+              sizeEnd: kart.driftTier > 0 ? 0.05 : 0.55,
               color,
-              alpha: kart.driftTier > 0 ? 1 : 0.22,
+              alpha: kart.driftTier > 0 ? 1 : 0.12,
               gravity: kart.driftTier > 0 ? 12 : -1,
               drag: 2,
             });

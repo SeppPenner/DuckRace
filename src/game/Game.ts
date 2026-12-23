@@ -435,6 +435,13 @@ export class Game {
           player.item = item;
         }
       },
+      /** Fires an item for the player right away, also on autopilot. */
+      useItem: (item: Parameters<Race['useItem']>[1]) => {
+        const player = this.race.player;
+        if (player && this.race.racing) {
+          this.race.useItem(player, item);
+        }
+      },
     };
     (window as unknown as { __duckrace: typeof hook }).__duckrace = hook;
   }
