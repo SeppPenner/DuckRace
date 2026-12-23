@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ITEM_INFO, ITEM_TYPES, type ItemType, itemWeights, rollItem } from '../../src/core/items';
+import { ITEM_ICONS, ITEM_TYPES, type ItemType, itemWeights, rollItem } from '../../src/core/items';
 import { Rng } from '../../src/core/rng';
 
 describe('item odds', () => {
-  it('describes every item type', () => {
+  it('has an icon for every item type', () => {
     for (const type of ITEM_TYPES) {
-      expect(ITEM_INFO[type].name.length).toBeGreaterThan(0);
-      expect(ITEM_INFO[type].icon.length).toBeGreaterThan(0);
+      expect(ITEM_ICONS[type].length).toBeGreaterThan(0);
     }
   });
 
@@ -54,5 +53,19 @@ describe('item odds', () => {
     for (let i = 0; i < 100; i++) {
       expect(itemWeights(0)[rollItem(rng, 1, 1)]).toBeGreaterThan(0);
     }
+  });
+
+  it('gives every place plenty to throw in the ultra mode', () => {
+    for (const fraction of [0, 0.5, 1]) {
+      const weights = itemWeights(fraction, 'ultra');
+      const total = Object.values(weights).reduce((a, b) => a + (b ?? 0), 0);
+      const attack = (weights.balloon ?? 0) + (weights.pike ?? 0) + (weights.quack ?? 0);
+      expect(attack / total).toBeGreaterThanOrEqual(0.5);
+    }
+    const rng = new Rng(4);
+    for (let i = 0; i < 200; i++) {
+      expect(itemWeights(0, 'ultra')[rollItem(rng, 1, 6, 'ultra')]).toBeGreaterThan(0);
+    }
+    expect(itemWeights(0.5)).toEqual(itemWeights(0.5, 'normal'));
   });
 });

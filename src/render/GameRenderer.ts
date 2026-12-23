@@ -211,6 +211,13 @@ export class GameRenderer {
     }
   }
 
+  /** Redraws the texts in the 3D world of every track built so far, after the language changed. */
+  relabel(): void {
+    for (const world of this.worlds.values()) {
+      world.trackView.relabel();
+    }
+  }
+
   /** High renders with shadows, bloom and speed blur; low skips them for weak machines. */
   setQuality(requested: RenderQuality): void {
     const quality = this.supportsHighQuality ? requested : 'low';

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { characterById } from '../core/characters';
+import { characterName } from '../i18n/i18n';
 import { ITEMS, KART } from '../core/constants';
 import type { Hazard, Projectile } from '../core/items';
 import type { Kart } from '../core/kart';
@@ -74,7 +75,8 @@ function nameTag(text: string, color: number): THREE.Sprite {
   ctx.fillStyle = `#${new THREE.Color(color).getHexString()}`;
   ctx.fillRect(128 - width / 2 + 14, 26, 10, 12);
   ctx.fillStyle = '#ffffff';
-  ctx.fillText(text, 136, 33);
+  // Long names are squeezed to fit the tag.
+  ctx.fillText(text, 136, 33, width - 44);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthWrite: false, transparent: true, fog: false, toneMapped: false }));
@@ -184,7 +186,7 @@ export class EntitiesView {
     for (const kart of race.karts) {
       const character = characterById(kart.character);
       const model = createDuckKart(character);
-      const tag = kart.id === focusId ? null : nameTag(character.name, character.colors.kart);
+      const tag = kart.id === focusId ? null : nameTag(characterName(character.id), character.colors.kart);
       if (tag) {
         model.root.add(tag);
       }
@@ -237,7 +239,7 @@ export class EntitiesView {
     for (const view of this.karts) {
       this.updateKart(view, alpha, dt, time, cameraPosition);
     }
-    this.fadeKartsInFrontOfTheCamera(cameraPosition);
+    this.fadeKartsInFrontOfTheCamera(cameraPosition, time);
     this.syncProjectiles(alpha, time);
     this.syncHazards(time);
     this.updateEggs(dt, time);
@@ -310,11 +312,13 @@ export class EntitiesView {
    * Fades karts that stand between the camera and the followed kart, and karts right at the lens.
    * Karts beside the line of sight stay solid.
    */
-  private fadeKartsInFrontOfTheCamera(cameraPosition: THREE.Vector3): void {
+  private fadeKartsInFrontOfTheCamera(cameraPosition: THREE.Vector3, time: number): void {
+    // A duck that recovers from a spin out cannot be hit, it blinks meanwhile.
+    const blink = (view: KartView): number => (view.kart.recovering && Math.floor(time * 14) % 2 === 0 ? 0.35 : 1);
     const focus = this.karts.find((v) => v.kart.id === this.focusId);
     if (!focus) {
       for (const view of this.karts) {
-        this.setOpacity(view, 1);
+        this.setOpacity(view, blink(view));
       }
       return;
     }
@@ -325,7 +329,7 @@ export class EntitiesView {
     const dirZ = sightZ / focusDistance;
     for (const view of this.karts) {
       if (view === focus) {
-        this.setOpacity(view, 1);
+        this.setOpacity(view, blink(view));
         continue;
       }
       const dx = view.pose.position.x - cameraPosition.x;
@@ -339,7 +343,7 @@ export class EntitiesView {
         opacity = lerp(0.3, 1, smoothstep(reach * 0.5, reach + 1, across));
       }
       const distance = Math.hypot(dx, dz);
-      opacity = Math.min(opacity, clamp((distance - 1.5) / 3, 0.3, 1));
+      opacity = Math.min(opacity, clamp((distance - 1.5) / 3, 0.3, 1), blink(view));
       this.setOpacity(view, opacity);
     }
   }

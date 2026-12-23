@@ -1,6 +1,6 @@
-import { DRIFT, KART } from './constants';
+import { DRIFT, KART, ULTRA } from './constants';
 import { type DriverInput, input } from './input';
-import type { Hazard, ItemEgg } from './items';
+import type { Hazard, ItemEgg, ItemMode } from './items';
 import type { Kart } from './kart';
 import { angleDiff, angleOf, approach, clamp, distance, sub } from './math';
 import type { Rng } from './rng';
@@ -22,6 +22,9 @@ export interface RaceView {
   readonly hazards: readonly Hazard[];
   readonly eggs: readonly ItemEgg[];
   readonly racing: boolean;
+  readonly itemMode: ItemMode;
+  /** Item slots of the kart that are neither filled nor in the roulette. */
+  freeSlots(kart: Kart): number;
 }
 
 /** Average curvature over a stretch ahead of `s`. */
@@ -48,6 +51,8 @@ export class AiDriver {
   private laneTimer = 0;
   private itemHold = 0;
   private itemDelay = 0;
+  /** The kart's fired items at the last decision, to notice that one was fired. */
+  private itemsFiredSeen = 0;
   private stuckTimer = 0;
   private reverseTimer = 0;
   private reverseSteer = 0;
@@ -121,7 +126,7 @@ export class AiDriver {
   }
 
   private aimForEgg(kart: Kart, view: RaceView, lateral: number): number {
-    if (kart.item !== null || kart.rouletteTimer > 0) {
+    if (view.freeSlots(kart) === 0) {
       return lateral;
     }
     let best: number | null = null;
@@ -172,43 +177,49 @@ export class AiDriver {
   }
 
   private decideItem(kart: Kart, view: RaceView, curve: number, dt: number): boolean {
-    if (kart.item === null || !view.racing || kart.spinning) {
+    // After firing, the next item in the queue gets its own delay, which also releases the button.
+    const fired = kart.itemsFired !== this.itemsFiredSeen;
+    this.itemsFiredSeen = kart.itemsFired;
+    if (kart.item === null || !view.racing || kart.spinning || fired) {
       this.itemHold = 0;
       return false;
     }
+    const ultra = view.itemMode === 'ultra';
     if (this.itemHold === 0) {
-      this.itemDelay = this.rng.range(0.3, 1.2);
+      this.itemDelay = ultra ? this.rng.range(ULTRA.aiItemDelay[0], ULTRA.aiItemDelay[1]) : this.rng.range(0.3, 1.2);
     }
     this.itemHold += dt;
     if (this.itemHold < this.itemDelay) {
       return false;
     }
+    const patience = ultra ? ULTRA.aiPatience : 1;
+    const waited = (seconds: number): boolean => this.itemHold > seconds * patience;
     const others = view.karts.filter((k) => k.id !== kart.id && !k.finished);
     switch (kart.item) {
       case 'boost':
       case 'tailwind':
-        return Math.abs(curve) < 1 / 110 || this.itemHold > 4;
+        return Math.abs(curve) < 1 / 110 || waited(4);
       case 'shield':
         return true;
       case 'pike':
-        return kart.place > 1 || this.itemHold > 6;
+        return kart.place > 1 || waited(6);
       case 'balloon':
         return (
           others.some((o) => {
             const d = distance(o.pos, kart.pos);
             const bearing = Math.abs(angleDiff(kart.heading, angleOf(sub(o.pos, kart.pos))));
             return d < 40 && bearing < 0.2;
-          }) || this.itemHold > 8
+          }) || waited(8)
         );
       case 'duckweed':
         return (
           others.some((o) => {
             const behind = view.track.deltaS(o.s, kart.s);
             return behind > 0 && behind < 25;
-          }) || this.itemHold > 7
+          }) || waited(7)
         );
       case 'quack':
-        return others.some((o) => distance(o.pos, kart.pos) < 14 - KART.radius) || this.itemHold > 6;
+        return others.some((o) => distance(o.pos, kart.pos) < 14 - KART.radius) || waited(6);
     }
   }
 }

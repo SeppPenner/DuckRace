@@ -1,10 +1,26 @@
 import type { Difficulty } from '../core/ai';
 import { CHARACTERS, type CharacterId, characterById } from '../core/characters';
+import { ITEM_ICONS, ITEM_MODES, ITEM_TYPES, type ItemMode } from '../core/items';
 import type { Race } from '../core/race';
 import { TRACKS } from '../core/trackData';
+import {
+  LANGUAGES,
+  type Language,
+  type TextKey,
+  characterName,
+  characterTagline,
+  detectLanguage,
+  isLanguage,
+  itemDescription,
+  itemName,
+  ordinal,
+  setLanguage,
+  t,
+  trackName,
+} from '../i18n/i18n';
 import { duckAvatarSvg, trackPreviewSvg } from './avatar';
-import { type RecordResult, browserStorage, recordFor } from './records';
 import { cssColor, formatGap, formatTime, placeClass } from './format';
+import { type RecordResult, browserStorage, recordFor, recordKey } from './records';
 
 export type Quality = 'high' | 'low';
 
@@ -14,6 +30,8 @@ export interface RaceSettings {
   difficulty: Difficulty;
   laps: number;
   quality: Quality;
+  items: ItemMode;
+  language: Language;
 }
 
 export interface ScreenHandlers {
@@ -24,19 +42,33 @@ export interface ScreenHandlers {
   onToggleMute(): boolean;
   onQuality(quality: Quality): void;
   onTrack(trackId: string): void;
+  onItemMode(mode: ItemMode): void;
+  onLanguage(language: Language): void;
   onInteract(): void;
 }
 
 const SETTINGS_KEY = 'duckrace.settings';
-const DIFFICULTIES: { id: Difficulty; label: string }[] = [
-  { id: 'easy', label: 'Leicht' },
-  { id: 'normal', label: 'Normal' },
-  { id: 'hard', label: 'Schwer' },
-];
+const DIFFICULTIES: readonly Difficulty[] = ['easy', 'normal', 'hard'];
 const LAP_OPTIONS = [1, 3, 5];
+const QUALITIES: readonly Quality[] = ['high', 'low'];
 
-function loadSettings(): RaceSettings {
-  const fallback: RaceSettings = { track: TRACKS[0]!.id, character: 'quietschi', difficulty: 'normal', laps: 3, quality: 'high' };
+/** The language of the browser, for a first visit without stored settings. */
+function browserLanguage(): Language {
+  const preferred = typeof navigator === 'undefined' ? [] : navigator.languages?.length ? navigator.languages : [navigator.language];
+  return detectLanguage(preferred.filter(Boolean));
+}
+
+/** The stored settings, or the defaults for a first visit. */
+export function loadSettings(): RaceSettings {
+  const fallback: RaceSettings = {
+    track: TRACKS[0]!.id,
+    character: 'quietschi',
+    difficulty: 'normal',
+    laps: 3,
+    quality: 'high',
+    items: 'normal',
+    language: browserLanguage(),
+  };
   try {
     const raw = window.localStorage.getItem(SETTINGS_KEY);
     if (!raw) {
@@ -46,9 +78,11 @@ function loadSettings(): RaceSettings {
     return {
       track: TRACKS.some((t) => t.id === parsed.track) ? parsed.track! : fallback.track,
       character: CHARACTERS.some((c) => c.id === parsed.character) ? parsed.character! : fallback.character,
-      difficulty: DIFFICULTIES.some((d) => d.id === parsed.difficulty) ? parsed.difficulty! : fallback.difficulty,
+      difficulty: DIFFICULTIES.includes(parsed.difficulty!) ? parsed.difficulty! : fallback.difficulty,
       laps: LAP_OPTIONS.includes(parsed.laps ?? 0) ? parsed.laps! : fallback.laps,
       quality: parsed.quality === 'low' ? 'low' : 'high',
+      items: parsed.items === 'ultra' ? 'ultra' : 'normal',
+      language: isLanguage(parsed.language) ? parsed.language : fallback.language,
     };
   } catch {
     return fallback;
@@ -73,42 +107,22 @@ export class Screens {
   private readonly mute: HTMLButtonElement;
   private readonly loading: HTMLElement;
   private readonly handlers: ScreenHandlers;
+  /** Settings that came from the URL: they apply to this visit but are not stored. */
+  private overrides: Partial<RaceSettings> = {};
 
   constructor(parent: HTMLElement, handlers: ScreenHandlers) {
     this.handlers = handlers;
     this.settings = loadSettings();
+    setLanguage(this.settings.language);
 
     this.menu = document.createElement('section');
     this.menu.className = 'screen menu';
     this.menu.dataset.testid = 'menu';
-    this.menu.innerHTML = `
-      <div class="menu-panel">
-        <h1 class="logo"><span class="logo-duck">Duck</span><span class="logo-race">Race</span></h1>
-        <p class="subtitle">Das große Entenrennen</p>
-        <h2>Strecke</h2>
-        <div class="tracks" role="radiogroup" aria-label="Strecke"></div>
-        <h2>Wähle deine Ente</h2>
-        <div class="characters" role="radiogroup" aria-label="Ente"></div>
-        <div class="options">
-          <div class="option"><span class="option-label">Gegner</span><div class="segmented difficulty"></div></div>
-          <div class="option"><span class="option-label">Runden</span><div class="segmented laps"></div></div>
-          <div class="option"><span class="option-label">Grafik</span><div class="segmented quality"></div></div>
-        </div>
-        <button class="btn primary start" data-testid="start">Los geht's!</button>
-        <button class="btn link show-help">Steuerung</button>
-      </div>`;
     parent.appendChild(this.menu);
 
     this.pause = document.createElement('section');
     this.pause.className = 'screen overlay hidden';
     this.pause.dataset.testid = 'pause';
-    this.pause.innerHTML = `
-      <div class="card">
-        <h2>Pause</h2>
-        <button class="btn primary resume">Weiter</button>
-        <button class="btn restart">Neustart</button>
-        <button class="btn to-menu">Hauptmenü</button>
-      </div>`;
     parent.appendChild(this.pause);
 
     this.results = document.createElement('section');
@@ -118,33 +132,78 @@ export class Screens {
 
     this.help = document.createElement('section');
     this.help.className = 'screen overlay hidden';
-    this.help.innerHTML = `
-      <div class="card help">
-        <h2>Steuerung</h2>
-        <table>
-          <tr><td><kbd>↑</kbd> <kbd>W</kbd></td><td>Gas</td></tr>
-          <tr><td><kbd>↓</kbd> <kbd>S</kbd></td><td>Bremsen und rückwärts</td></tr>
-          <tr><td><kbd>←</kbd> <kbd>→</kbd> <kbd>A</kbd> <kbd>D</kbd></td><td>Lenken</td></tr>
-          <tr><td><kbd>Leertaste</kbd></td><td>Driften: halten und lenken, loslassen für den Mini-Turbo</td></tr>
-          <tr><td><kbd>E</kbd> <kbd>Shift</kbd></td><td>Item benutzen</td></tr>
-          <tr><td><kbd>Esc</kbd> <kbd>P</kbd></td><td>Pause</td></tr>
-          <tr><td><kbd>M</kbd></td><td>Ton an und aus</td></tr>
-        </table>
-        <p class="hint">Gamepad: RT Gas, LT Bremse, Stick lenkt, RB driftet, B benutzt das Item.</p>
-        <p class="hint">Tipp: Gib Gas, kurz bevor das „LOS!“ kommt, dann gibt es einen Raketenstart.</p>
-        <button class="btn primary close-help">Alles klar</button>
-      </div>`;
+    this.help.dataset.testid = 'help';
     parent.appendChild(this.help);
 
     this.mute = document.createElement('button');
     this.mute.className = 'mute-button';
-    this.mute.setAttribute('aria-label', 'Ton an oder aus');
+    this.mute.addEventListener('click', () => {
+      this.handlers.onInteract();
+      this.setMuted(this.handlers.onToggleMute());
+    });
     parent.appendChild(this.mute);
 
     this.loading = document.createElement('div');
     this.loading.className = 'loading hidden';
-    this.loading.innerHTML = '<div class="spinner"></div><span>Der Teich wird befüllt …</span>';
     parent.appendChild(this.loading);
+
+    this.localize();
+  }
+
+  /** Builds every screen in the current language. Called again when the language changes. */
+  private localize(): void {
+    this.menu.innerHTML = `
+      <div class="menu-panel">
+        <h1 class="logo"><span class="logo-duck">Duck</span><span class="logo-race">Race</span></h1>
+        <p class="subtitle">${t('menu.subtitle')}</p>
+        <h2>${t('menu.track')}</h2>
+        <div class="tracks" role="radiogroup" aria-label="${t('menu.track')}"></div>
+        <h2>${t('menu.duck')}</h2>
+        <div class="characters" role="radiogroup" aria-label="${t('menu.duckGroup')}"></div>
+        <div class="options">
+          <div class="option"><span class="option-label">${t('menu.opponents')}</span><div class="segmented difficulty"></div></div>
+          <div class="option"><span class="option-label">${t('menu.laps')}</span><div class="segmented laps"></div></div>
+          <div class="option"><span class="option-label">${t('menu.items')}</span><div class="segmented items" data-testid="item-mode"></div></div>
+          <div class="option"><span class="option-label">${t('menu.graphics')}</span><div class="segmented quality"></div></div>
+          <div class="option"><span class="option-label">${t('menu.language')}</span><div class="segmented language" data-testid="language"></div></div>
+        </div>
+        <button class="btn primary start" data-testid="start">${t('menu.start')}</button>
+        <button class="btn link show-help">${t('menu.controls')}</button>
+      </div>`;
+
+    this.pause.innerHTML = `
+      <div class="card">
+        <h2>${t('pause.title')}</h2>
+        <button class="btn primary resume">${t('pause.resume')}</button>
+        <button class="btn restart">${t('pause.restart')}</button>
+        <button class="btn to-menu">${t('pause.mainMenu')}</button>
+      </div>`;
+
+    const items = ITEM_TYPES.map(
+      (item) => `<tr><td class="item-icon">${ITEM_ICONS[item]}</td><td><strong>${itemName(item)}</strong><br><span>${itemDescription(item)}</span></td></tr>`,
+    ).join('');
+    this.help.innerHTML = `
+      <div class="card help">
+        <h2>${t('menu.controls')}</h2>
+        <table>
+          <tr><td><kbd>↑</kbd> <kbd>W</kbd></td><td>${t('help.throttle')}</td></tr>
+          <tr><td><kbd>↓</kbd> <kbd>S</kbd></td><td>${t('help.brake')}</td></tr>
+          <tr><td><kbd>←</kbd> <kbd>→</kbd> <kbd>A</kbd> <kbd>D</kbd></td><td>${t('help.steer')}</td></tr>
+          <tr><td><kbd>${t('help.spaceKey')}</kbd></td><td>${t('help.drift')}</td></tr>
+          <tr><td><kbd>E</kbd> <kbd>Shift</kbd></td><td>${t('help.useItem')}</td></tr>
+          <tr><td><kbd>Esc</kbd> <kbd>P</kbd></td><td>${t('help.pause')}</td></tr>
+          <tr><td><kbd>M</kbd></td><td>${t('help.sound')}</td></tr>
+        </table>
+        <p class="hint">${t('help.gamepad')}</p>
+        <p class="hint">${t('help.rocketStart')}</p>
+        <h3>${t('help.items')}</h3>
+        <table class="help-items">${items}</table>
+        <p class="hint">${t('help.ultra')}</p>
+        <button class="btn primary close-help">${t('help.close')}</button>
+      </div>`;
+
+    this.mute.setAttribute('aria-label', t('menu.sound'));
+    this.loading.innerHTML = `<div class="spinner"></div><span>${t('app.loading')}</span>`;
 
     this.buildMenu();
     this.wire();
@@ -153,20 +212,20 @@ export class Screens {
   private buildMenu(): void {
     const tracks = this.menu.querySelector<HTMLElement>('.tracks')!;
     tracks.innerHTML = TRACKS.map(
-      (t) =>
-        `<button class="track" role="radio" data-id="${t.id}">${trackPreviewSvg(t)}<span class="track-text"><span class="track-name">${t.name}</span><span class="track-best"></span></span></button>`,
+      (track) =>
+        `<button class="track" role="radio" data-id="${track.id}">${trackPreviewSvg(track)}<span class="track-text"><span class="track-name">${trackName(track.id)}</span><span class="track-best"></span></span></button>`,
     ).join('');
     const characters = this.menu.querySelector<HTMLElement>('.characters')!;
     characters.innerHTML = CHARACTERS.map(
       (c) => `
       <button class="character" role="radio" data-id="${c.id}" style="--kart:${cssColor(c.colors.kart)}">
         ${duckAvatarSvg(c)}
-        <span class="character-name">${c.name}</span>
-        <span class="character-tag">${c.tagline}</span>
+        <span class="character-name">${characterName(c.id)}</span>
+        <span class="character-tag">${characterTagline(c.id)}</span>
       </button>`,
     ).join('');
 
-    const segmented = <T extends string | number>(selector: string, options: { id: T; label: string }[], current: () => T, set: (v: T) => void): void => {
+    const segmented = <T extends string | number>(selector: string, options: { id: T; label: string }[], set: (v: T) => void): void => {
       const box = this.menu.querySelector<HTMLElement>(selector)!;
       box.innerHTML = options.map((o) => `<button data-value="${o.id}">${o.label}</button>`).join('');
       box.querySelectorAll<HTMLButtonElement>('button').forEach((button, i) => {
@@ -176,23 +235,40 @@ export class Screens {
           this.refreshMenu();
         });
       });
-      box.dataset.current = String(current());
     };
-    segmented('.difficulty', DIFFICULTIES, () => this.settings.difficulty, (v) => (this.settings.difficulty = v));
-    segmented('.laps', LAP_OPTIONS.map((l) => ({ id: l, label: String(l) })), () => this.settings.laps, (v) => (this.settings.laps = v));
-    segmented(
-      '.quality',
-      [
-        { id: 'high' as const, label: 'Hoch' },
-        { id: 'low' as const, label: 'Schnell' },
-      ],
-      () => this.settings.quality,
-      (v) => {
-        this.settings.quality = v;
-        this.handlers.onQuality(v);
-      },
-    );
-    this.refreshMenu();
+    const labelled = <T extends string>(ids: readonly T[], prefix: string): { id: T; label: string }[] =>
+      ids.map((id) => ({ id, label: t(`${prefix}.${id}` as TextKey) }));
+    segmented('.difficulty', labelled(DIFFICULTIES, 'difficulty'), (v) => this.choose('difficulty', v));
+    segmented('.laps', LAP_OPTIONS.map((l) => ({ id: l, label: String(l) })), (v) => this.choose('laps', v));
+    segmented('.items', labelled(ITEM_MODES, 'itemMode'), (v) => {
+      const changed = v !== this.settings.items;
+      // Choosing also stores a value that so far only came from the URL.
+      this.choose('items', v);
+      if (changed) {
+        this.handlers.onItemMode(v);
+      }
+    });
+    segmented('.quality', labelled(QUALITIES, 'quality'), (v) => {
+      this.choose('quality', v);
+      this.handlers.onQuality(v);
+    });
+    segmented('.language', labelled(LANGUAGES, 'language'), (v) => {
+      const changed = v !== this.settings.language;
+      this.choose('language', v);
+      if (changed) {
+        setLanguage(v);
+        this.handlers.onLanguage(v);
+        this.localize();
+        this.menu.querySelector<HTMLButtonElement>(`.language button[data-value="${v}"]`)?.focus();
+      }
+    });
+    this.refreshMenu(false);
+  }
+
+  /** A choice in the menu replaces a URL override of the same setting, from then on it is stored. */
+  private choose<K extends keyof RaceSettings>(key: K, value: RaceSettings[K]): void {
+    this.settings[key] = value;
+    delete this.overrides[key];
   }
 
   private refreshMenu(save = true): void {
@@ -206,18 +282,30 @@ export class Screens {
       const selected = button.dataset.id === this.settings.track;
       button.classList.toggle('selected', selected);
       button.setAttribute('aria-checked', String(selected));
-      const best = recordFor(button.dataset.id!, storage).race;
-      button.querySelector('.track-best')!.textContent = best !== null ? `Bestzeit ${formatTime(best)}` : '';
+      const best = recordFor(recordKey(button.dataset.id!, this.settings.items), storage).race;
+      button.querySelector('.track-best')!.textContent = best !== null ? t('menu.bestTime', { time: formatTime(best) }) : '';
     });
     const mark = (selector: string, value: string): void => {
       this.menu.querySelectorAll<HTMLButtonElement>(`${selector} button`).forEach((b) => b.classList.toggle('active', b.dataset.value === value));
     };
     mark('.difficulty', this.settings.difficulty);
     mark('.laps', String(this.settings.laps));
+    mark('.items', this.settings.items);
     mark('.quality', this.settings.quality);
+    mark('.language', this.settings.language);
     if (save) {
-      saveSettings(this.settings);
+      // URL overrides are for this visit only, the stored choice stays as it was.
+      saveSettings({ ...loadSettings(), ...this.stored() });
     }
+  }
+
+  /** The settings without the URL overrides, as they go into storage. */
+  private stored(): Partial<RaceSettings> {
+    const stored: Partial<RaceSettings> = { ...this.settings };
+    for (const key of Object.keys(this.overrides) as (keyof RaceSettings)[]) {
+      delete stored[key];
+    }
+    return stored;
   }
 
   private wire(): void {
@@ -226,7 +314,7 @@ export class Screens {
         this.handlers.onInteract();
         const id = button.dataset.id!;
         if (id !== this.settings.track) {
-          this.settings.track = id;
+          this.choose('track', id);
           this.refreshMenu();
           this.handlers.onTrack(id);
         }
@@ -235,7 +323,7 @@ export class Screens {
     this.menu.querySelectorAll<HTMLButtonElement>('.character').forEach((button) => {
       button.addEventListener('click', () => {
         this.handlers.onInteract();
-        this.settings.character = button.dataset.id as CharacterId;
+        this.choose('character', button.dataset.id as CharacterId);
         this.refreshMenu();
       });
     });
@@ -254,10 +342,6 @@ export class Screens {
     this.pause.querySelector('.resume')!.addEventListener('click', () => this.handlers.onResume());
     this.pause.querySelector('.restart')!.addEventListener('click', () => this.handlers.onRestart());
     this.pause.querySelector('.to-menu')!.addEventListener('click', () => this.handlers.onMenu());
-    this.mute.addEventListener('click', () => {
-      this.handlers.onInteract();
-      this.setMuted(this.handlers.onToggleMute());
-    });
   }
 
   setMuted(muted: boolean): void {
@@ -265,11 +349,18 @@ export class Screens {
     this.mute.classList.toggle('muted', muted);
   }
 
-  /** Overrides from the URL, shown in the menu right away. */
+  /** Overrides from the URL, shown in the menu right away but not stored. */
   applySettings(overrides: Partial<RaceSettings>): void {
+    this.overrides = { ...this.overrides, ...overrides };
+    const languageChanged = overrides.language !== undefined && overrides.language !== this.settings.language;
     this.settings = { ...this.settings, ...overrides };
-    // Overrides from the URL are for this visit only, they do not replace the stored choice.
-    this.refreshMenu(false);
+    if (languageChanged) {
+      setLanguage(this.settings.language);
+      this.handlers.onLanguage(this.settings.language);
+      this.localize();
+    } else {
+      this.refreshMenu(false);
+    }
   }
 
   get helpOpen(): boolean {
@@ -314,8 +405,8 @@ export class Screens {
         <table class="results-table"></table>
         <p class="hint"></p>
         <div class="buttons">
-          <button class="btn primary again" data-testid="again">Nochmal</button>
-          <button class="btn to-menu">Hauptmenü</button>
+          <button class="btn primary again" data-testid="again">${t('results.again')}</button>
+          <button class="btn to-menu">${t('results.mainMenu')}</button>
         </div>
       </div>`;
     this.results.querySelector('.again')!.addEventListener('click', () => this.handlers.onRestart());
@@ -338,31 +429,35 @@ export class Screens {
       .map((kart, index) => {
         const character = characterById(kart.character);
         const place = index + 1;
-        const time = kart.finished ? (kart.finishTime !== null ? formatTime(kart.finishTime) : 'außer Wertung') : 'fährt noch …';
+        const time = kart.finished ? (kart.finishTime !== null ? formatTime(kart.finishTime) : t('results.unranked')) : t('results.stillRacing');
         return `<tr class="${kart.id === playerId ? 'me' : ''}">
-          <td class="place ${placeClass(place)}">${place}.</td>
+          <td class="place ${placeClass(place)}">${ordinal(place)}</td>
           <td class="avatar">${duckAvatarSvg(character)}</td>
-          <td class="name">${character.name}</td>
+          <td class="name">${characterName(character.id)}</td>
           <td class="time">${time}</td>
           <td class="gap">${kart.finishTime !== null && kart.finished ? formatGap(kart.finishTime, winner) : ''}</td>
         </tr>`;
       })
       .join('');
-    const headline = player ? (player.place === 1 ? 'Sieg! Du bist die schnellste Ente!' : `Platz ${player.place} von ${race.karts.length}`) : 'Ergebnis';
+    const headline = player
+      ? player.place === 1
+        ? t('results.win')
+        : t('results.place', { n: player.place, count: race.karts.length })
+      : t('results.title');
     const title = card.querySelector('h2')!;
     title.textContent = headline;
     title.className = player?.place === 1 ? 'champion' : '';
     card.querySelector('.results-table')!.innerHTML = rows;
     const record = this.record;
     const parts = [
-      bestLap !== null ? `Deine beste Runde: ${formatTime(bestLap)}` : '',
-      record && record.record.race !== null ? `Bestzeit: ${formatTime(record.record.race)}` : '',
-      record && record.record.lap !== null ? `Rundenrekord: ${formatTime(record.record.lap)}` : '',
-      final ? '' : 'Die letzten Enten sind noch unterwegs',
+      bestLap !== null ? t('results.bestLap', { time: formatTime(bestLap) }) : '',
+      record && record.record.race !== null ? t('results.recordRace', { time: formatTime(record.record.race) }) : '',
+      record && record.record.lap !== null ? t('results.recordLap', { time: formatTime(record.record.lap) }) : '',
+      final ? '' : t('results.waiting'),
     ];
     card.querySelector('.hint')!.textContent = parts.filter(Boolean).join(' · ');
     const badge = card.querySelector<HTMLElement>('.record-badge')!;
-    const news = [record?.newRace ? 'Neue Bestzeit!' : '', record?.newLap ? 'Neuer Rundenrekord!' : ''].filter(Boolean);
+    const news = [record?.newRace ? t('results.newRace') : '', record?.newLap ? t('results.newLap') : ''].filter(Boolean);
     badge.textContent = news.join(' ');
     badge.classList.toggle('hidden', news.length === 0);
   }

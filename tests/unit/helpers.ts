@@ -11,7 +11,6 @@ import type { TrackDefinition } from '../../src/core/track';
  */
 export const OVAL: TrackDefinition = {
   id: 'oval',
-  name: 'Testoval',
   points: [
     [0, 0],
     [100, 0],

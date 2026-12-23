@@ -95,7 +95,7 @@ describe('insidePond', () => {
   });
 });
 
-describe.each(TRACKS.map((def) => [def.name, def] as const))('Track %s', (_name, def) => {
+describe.each(TRACKS.map((def) => [def.id, def] as const))('Track %s', (_name, def) => {
   const track = new Track(def);
 
   it('has no corner tighter than the barrier distance', () => {
@@ -123,7 +123,7 @@ describe.each(TRACKS.map((def) => [def.name, def] as const))('Track %s', (_name,
 
   it('puts the start, the eggs and the boost pads on dry road', () => {
     expect(track.isWater(track.pointAt(0))).toBe(false);
-    for (const row of def.itemRows) {
+    for (const row of [...def.itemRows, ...(def.ultraItemRows ?? [])]) {
       expect(row).toBeGreaterThan(0);
       expect(row).toBeLessThan(1);
       for (const lateral of ITEMS.eggLaterals) {
@@ -137,6 +137,22 @@ describe.each(TRACKS.map((def) => [def.name, def] as const))('Track %s', (_name,
       for (const ds of [-4, 0, 4]) {
         expect(track.isWater(track.toWorld(pad.at * track.length + ds, pad.lateral))).toBe(false);
       }
+    }
+  });
+
+  it('spreads the ultra egg rows between the others, away from the pads and the grid', () => {
+    const rows = def.ultraItemRows ?? [];
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      const s = row * track.length;
+      for (const other of def.itemRows) {
+        expect(Math.abs(track.deltaS(s, other * track.length))).toBeGreaterThan(60);
+      }
+      for (const pad of def.boostPads) {
+        expect(Math.abs(track.deltaS(s, pad.at * track.length))).toBeGreaterThan(20);
+      }
+      // The grid stands up to about 30 m before the line.
+      expect(Math.abs(track.deltaS(s, 0))).toBeGreaterThan(40);
     }
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cssColor, formatGap, formatTime, placeClass, placeLabel, speedKmh } from '../../src/ui/format';
+import { cssColor, formatGap, formatTime, placeClass, speedKmh } from '../../src/ui/format';
 
 describe('formatTime', () => {
   it('formats minutes, seconds and hundredths', () => {
@@ -28,7 +28,6 @@ describe('formatGap', () => {
 
 describe('small helpers', () => {
   it('labels places', () => {
-    expect(placeLabel(3)).toBe('3.');
     expect(placeClass(1)).toBe('gold');
     expect(placeClass(2)).toBe('silver');
     expect(placeClass(3)).toBe('bronze');

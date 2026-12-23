@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { BoostPad } from '../core/race';
 import type { Track } from '../core/track';
 import { WATER_LEVEL } from './environment';
+import { t } from '../i18n/i18n';
 import { asphaltTexture, bannerTexture, checkerTexture, chevronTexture, planksTexture } from './textures';
 import { standard } from './util';
 
@@ -107,6 +108,8 @@ function orientedInstances(
 export interface TrackView {
   group: THREE.Group;
   update(dt: number): void;
+  /** Redraws the texts in the world, after the language changed. */
+  relabel(): void;
 }
 
 export function createTrackView(track: Track, boostPads: BoostPad[]): TrackView {
@@ -178,7 +181,8 @@ export function createTrackView(track: Track, boostPads: BoostPad[]): TrackView 
 
   group.add(createHedges(track, bridge));
   group.add(createRailings(track, bridge));
-  group.add(createStartGate(track));
+  const gate = createStartGate(track);
+  group.add(gate.group);
 
   const chevrons = chevronTexture();
   const padMaterial = new THREE.MeshBasicMaterial({ map: chevrons, color: new THREE.Color(1.6, 1.6, 1.6) });
@@ -198,6 +202,7 @@ export function createTrackView(track: Track, boostPads: BoostPad[]): TrackView 
     update(dt: number) {
       chevrons.offset.y -= dt * 1.6;
     },
+    relabel: gate.relabel,
   };
 }
 
@@ -263,7 +268,7 @@ function createRailings(track: Track, bridge: boolean[]): THREE.Object3D {
   return group;
 }
 
-function createStartGate(track: Track): THREE.Object3D {
+function createStartGate(track: Track): { group: THREE.Group; relabel(): void } {
   const group = new THREE.Group();
   const span = track.wallDistance + 1.5;
   const height = 9;
@@ -279,21 +284,29 @@ function createStartGate(track: Track): THREE.Object3D {
     group.add(cap);
   }
   const centre = track.pointAt(0);
-  const banner = new THREE.Mesh(
-    new THREE.BoxGeometry(span * 2 + 1.2, 3.4, 0.5),
-    [
-      standard(0x1b1b2f),
-      standard(0x1b1b2f),
-      standard(0x1b1b2f),
-      standard(0x1b1b2f),
-      new THREE.MeshStandardMaterial({ map: bannerTexture('DUCKRACE'), roughness: 0.5 }),
-      new THREE.MeshStandardMaterial({ map: bannerTexture('ZIEL'), roughness: 0.5 }),
-    ],
-  );
+  const front = new THREE.MeshStandardMaterial({ map: bannerTexture(t('gate.front')), roughness: 0.5 });
+  const back = new THREE.MeshStandardMaterial({ map: bannerTexture(t('gate.back')), roughness: 0.5 });
+  const banner = new THREE.Mesh(new THREE.BoxGeometry(span * 2 + 1.2, 3.4, 0.5), [
+    standard(0x1b1b2f),
+    standard(0x1b1b2f),
+    standard(0x1b1b2f),
+    standard(0x1b1b2f),
+    front,
+    back,
+  ]);
   banner.position.set(centre.x, height - 1.2, centre.y);
   // Turn the box so that its +z face (the DUCKRACE side) looks at the oncoming karts.
   banner.rotation.y = -track.headingAt(0) - Math.PI / 2;
   banner.castShadow = true;
   group.add(banner);
-  return group;
+  const relabel = (): void => {
+    for (const [material, key] of [
+      [front, 'gate.front'],
+      [back, 'gate.back'],
+    ] as const) {
+      material.map?.dispose();
+      material.map = bannerTexture(t(key));
+    }
+  };
+  return { group, relabel };
 }

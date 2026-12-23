@@ -5,15 +5,17 @@
 DuckRace is a kart racing game for the browser in which ducks race each other, hosted at
 [SeppPenner/DuckRace](https://github.com/SeppPenner/DuckRace) with the default branch `main`. It is a
 Vite project with TypeScript and Three.js. There are no asset files: models, textures and sounds are
-all generated in code. The user interface is German.
+all generated in code. The user interface speaks German and English.
 
 Layout:
 
 - `src/core/`: the whole game logic, free of DOM and Three.js. `track.ts` (Catmull-Rom spline,
   projection, surfaces), `kart.ts` (arcade physics, drift, boosts, hits), `items.ts` (item types and
   odds), `ai.ts` (computer drivers), `race.ts` (countdown, laps, items in action, places, finish),
-  `trackData.ts` (the track definitions), `constants.ts` (all tuning values), `events.ts` (what the
-  simulation reports to the view), `rng.ts` (seeded random numbers).
+  `trackData.ts` (the track definitions), `constants.ts` (all tuning values, `ULTRA` for the ultra
+  item mode), `events.ts` (what the simulation reports to the view), `rng.ts` (seeded random numbers).
+- `src/i18n/`: `strings.ts` is the table of every visible text in German and English, `i18n.ts` has
+  `t()`, the current language, ordinals and the name helpers for ducks, items and tracks.
 - `src/render/`: Three.js. `GameRenderer.ts` owns renderer, scene and post processing and builds the
   static world once per track (`environment.ts`, `trackView.ts`, `decor.ts`) and keeps it for the
   next visit. `themes.ts` holds the look of each track (sky, light, fog, water, extras like lanterns). `entities.ts` keeps
@@ -23,6 +25,7 @@ Layout:
 - `src/audio/`: Web Audio synthesis of every sound (`audio.ts`) and the race music sequencer (`music.ts`).
 - `src/game/`: `Game.ts` runs the frame loop and glues everything together, `inputMapping.ts` maps
   keyboard, gamepad and touch to a `DriverInput`.
+- `scripts/`: `i18n-readme.ts` writes the text table into the README (`npm run i18n:readme`).
 - `tests/unit/`: Vitest. `tests/e2e/`: Playwright.
 
 ## Build
@@ -40,19 +43,25 @@ npm test
 npm run test:coverage
 ```
 
-- Node 22.12 or newer. TypeScript stays on 6.0 because `typescript-eslint` does not support 7 yet.
+- Node 22.18 or newer (the README script runs TypeScript directly). TypeScript stays on 6.0 because
+  `typescript-eslint` does not support 7 yet.
 - The simulation runs in fixed steps of `PHYSICS_DT` (1/60 s), the renderer interpolates between the
   last two steps. Never let frame time leak into `src/core`.
 - A race is deterministic for a seed and an input sequence. All randomness in `src/core` goes through
   `Rng`, never `Math.random`. The renderer may use `Math.random` for pure decoration.
-- Coverage thresholds in `vite.config.ts` apply to `src/core`, `src/ui/format.ts` and
-  `src/game/inputMapping.ts`. New game rules get unit tests that simulate them headless.
+- Coverage thresholds in `vite.config.ts` apply to `src/core`, `src/i18n`, `src/ui/format.ts`,
+  `src/ui/records.ts`, `src/game/inputMapping.ts` and `scripts/i18nTable.ts`. New game rules get unit
+  tests that simulate them headless, for both item modes where they differ.
 - A new track needs an entry in `TRACKS` and a theme in `themes.ts`. The track tests run for every
   track: no corner tighter than the barrier allows, distant parts of the loop never share a barrier,
-  eggs and pads on dry road, and a full AI race that finishes.
-- `window.__duckrace` exposes `state()`, `setTimeScale`, `setAutopilot` and `giveItem` for tests and
-  debugging. URL parameters (`autostart`, `autopilot`, `speed`, `seed`, `track`, `laps`, `character`,
-  `difficulty`, `quality`) are listed in the README.
+  eggs (also the `ultraItemRows`) and pads on dry road, and a full AI race that finishes. Its name
+  goes into `src/i18n/strings.ts` as `track.<id>`.
+- `window.__duckrace` exposes `state()`, `setTimeScale`, `setAutopilot`, `giveItem` and `useItem` for
+  tests and debugging. URL parameters (`autostart`, `autopilot`, `speed`, `seed`, `track`, `laps`,
+  `character`, `difficulty`, `quality`, `items`, `lang`) are listed in the README. URL parameters apply
+  to the visit only, they are never stored.
+- The Playwright tests run with the locale `de-DE` and read German texts, tests for English set the
+  locale or the language themselves.
 - To look at the game, take screenshots with Playwright against `npm run dev` and look at them,
   a passing test does not show that the graphics are right.
 - Never claim a test run happened without running it.
@@ -65,7 +74,10 @@ npm run test:coverage
 - Tuning values belong in `src/core/constants.ts`, not as literals in the logic.
 - The simulation reports to the view only through `RaceEvent`s, the view never changes race state.
 - `strict` TypeScript and ESLint with `curly` and `eqeqeq`. Fix warnings, do not silence them.
-- Visible strings in the game are German with real umlauts.
+- Every visible text lives in `src/i18n/strings.ts` with German (real umlauts) and English, the code
+  calls `t('key')`. After changing the table run `npm run i18n:readme`. Unit tests fail when the README
+  is out of date, when a key is unused, when the two languages use different placeholders and when
+  German text (umlauts) shows up in `src` outside the table.
 
 ## Git
 

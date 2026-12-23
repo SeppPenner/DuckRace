@@ -1,8 +1,9 @@
-import { characterById } from '../core/characters';
+import { type CharacterId, characterById } from '../core/characters';
 import { KART } from '../core/constants';
 import type { RaceEvent } from '../core/events';
-import { ITEM_INFO, ITEM_TYPES } from '../core/items';
+import { ITEM_ICONS, ITEM_TYPES } from '../core/items';
 import type { Race } from '../core/race';
+import { characterName, itemName, ordinal, t } from '../i18n/i18n';
 import { cssColor, formatTime, placeClass, speedKmh } from './format';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, parent?: HTMLElement): HTMLElementTagNameMap[K] {
@@ -19,6 +20,13 @@ function setText(node: HTMLElement, text: string): void {
   }
 }
 
+/** Sets the class only when it changed, so that CSS animations on it are not restarted. */
+function setClass(node: HTMLElement, className: string): void {
+  if (node.className !== className) {
+    node.className = className;
+  }
+}
+
 /** Everything drawn over the 3D view during a race. */
 export class Hud {
   readonly root: HTMLElement;
@@ -30,6 +38,10 @@ export class Hud {
   private readonly itemSlot: HTMLElement;
   private readonly itemIcon: HTMLElement;
   private readonly itemName: HTMLElement;
+  /** The smaller slots of the ultra mode, for the items that come after the current one. */
+  private readonly itemQueue: HTMLElement;
+  private readonly ultraBadge: HTMLElement;
+  private readonly speedUnit: HTMLElement;
   private readonly speed: HTMLElement;
   private readonly speedBar: HTMLElement;
   private readonly driftPips: HTMLElement[];
@@ -58,18 +70,22 @@ export class Hud {
     this.lap.dataset.testid = 'lap';
     this.time = el('div', 'hud-time', info);
     this.lastLap = el('div', 'hud-lastlap', info);
+    this.ultraBadge = el('div', 'hud-ultra hidden', info);
+    this.ultraBadge.dataset.testid = 'ultra-badge';
     this.standings = el('ol', 'hud-standings', left);
 
     const right = el('div', 'hud-right', this.root);
     this.itemSlot = el('div', 'hud-item', right);
     this.itemSlot.dataset.testid = 'item-slot';
     this.itemIcon = el('div', 'hud-item-icon', this.itemSlot);
+    this.itemQueue = el('div', 'hud-item-queue', right);
+    this.itemQueue.dataset.testid = 'item-queue';
     this.itemName = el('div', 'hud-item-name', right);
 
     const meter = el('div', 'hud-speed', this.root);
     this.speedBar = el('div', 'hud-speed-bar', meter);
     this.speed = el('div', 'hud-speed-num', meter);
-    el('div', 'hud-speed-unit', meter).textContent = 'km/h';
+    this.speedUnit = el('div', 'hud-speed-unit', meter);
     const pips = el('div', 'hud-drift', meter);
     this.driftPips = [0, 1, 2].map((i) => el('span', `hud-drift-pip tier-${i + 1}`, pips));
 
@@ -81,6 +97,19 @@ export class Hud {
     this.countdown.dataset.testid = 'countdown';
     this.banner = el('div', 'hud-banner', parent);
     this.banner.dataset.testid = 'banner';
+    this.localize();
+  }
+
+  /** Static texts in the current language. */
+  localize(): void {
+    this.speedUnit.textContent = t('hud.speedUnit');
+    this.ultraBadge.textContent = t('hud.ultra');
+    for (const row of this.rows.values()) {
+      const name = row.querySelector('.name');
+      if (name && row.dataset.character) {
+        name.textContent = characterName(row.dataset.character as CharacterId);
+      }
+    }
   }
 
   show(race: Race): void {
@@ -91,8 +120,14 @@ export class Hud {
     for (const kart of race.karts) {
       const character = characterById(kart.character);
       const row = el('li', kart.isPlayer ? 'me' : '', this.standings);
-      row.innerHTML = `<span class="pos"></span><span class="dot" style="background:${cssColor(character.colors.kart)}"></span><span class="name">${character.name}</span>`;
+      row.dataset.character = character.id;
+      row.innerHTML = `<span class="pos"></span><span class="dot" style="background:${cssColor(character.colors.kart)}"></span><span class="name">${characterName(character.id)}</span>`;
       this.rows.set(kart.id, row);
+    }
+    this.ultraBadge.classList.toggle('hidden', !race.ultra);
+    this.itemQueue.innerHTML = '';
+    for (let i = 1; i < race.itemSlots; i++) {
+      el('div', 'hud-item-small', this.itemQueue);
     }
     this.countdown.className = 'hud-countdown';
     this.banner.className = 'hud-banner';
@@ -194,31 +229,44 @@ export class Hud {
     if (!player) {
       return;
     }
-    setText(this.place, `${player.place}.`);
+    setText(this.place, ordinal(player.place));
     this.place.className = `hud-place-num ${placeClass(player.place)}`;
     setText(this.placeOf, `/${race.karts.length}`);
     const lap = Math.min(Math.max(player.lap, 1), race.laps);
-    setText(this.lap, player.finished ? 'ZIEL' : `RUNDE ${lap}/${race.laps}`);
+    setText(this.lap, player.finished ? t('hud.finished') : t('hud.lap', { lap, laps: race.laps }));
     const shownTime = player.finishTime ?? Math.max(0, race.time);
     setText(this.time, formatTime(shownTime));
     const last = player.lapTimes[player.lapTimes.length - 1];
-    setText(this.lastLap, last !== undefined ? `Letzte Runde ${formatTime(last)}` : '');
+    setText(this.lastLap, last !== undefined ? t('hud.lastLap', { time: formatTime(last) }) : '');
 
     this.rouletteClock += dt;
-    if (player.rouletteTimer > 0) {
-      const index = Math.floor(this.rouletteClock * 14) % ITEM_TYPES.length;
-      setText(this.itemIcon, ITEM_INFO[ITEM_TYPES[index]!].icon);
+    const spinning = player.rouletteTimer > 0;
+    const spinIcon = ITEM_ICONS[ITEM_TYPES[Math.floor(this.rouletteClock * 14) % ITEM_TYPES.length]!];
+    if (player.item) {
+      setText(this.itemIcon, ITEM_ICONS[player.item]);
+      setText(this.itemName, itemName(player.item));
+      setClass(this.itemSlot, 'hud-item ready');
+    } else if (spinning) {
+      setText(this.itemIcon, spinIcon);
       setText(this.itemName, '');
-      this.itemSlot.className = 'hud-item spinning';
-    } else if (player.item) {
-      setText(this.itemIcon, ITEM_INFO[player.item].icon);
-      setText(this.itemName, ITEM_INFO[player.item].name);
-      this.itemSlot.className = 'hud-item ready';
+      setClass(this.itemSlot, 'hud-item spinning');
     } else {
       setText(this.itemIcon, '');
       setText(this.itemName, '');
-      this.itemSlot.className = 'hud-item';
+      setClass(this.itemSlot, 'hud-item');
     }
+    // The small slots show the items after the current one. The roulette spins in the first slot without
+    // an item, slots already taken by later rolls show an egg, so a full queue never looks free.
+    const taken = player.items.length + player.pendingItems.length;
+    Array.from(this.itemQueue.children).forEach((node, i) => {
+      const slot = node as HTMLElement;
+      const position = i + 1;
+      const item = player.items[position];
+      const rolling = spinning && position === player.items.length;
+      const reserved = !item && !rolling && position < taken;
+      setText(slot, item ? ITEM_ICONS[item] : rolling ? spinIcon : reserved ? '🥚' : '');
+      setClass(slot, `hud-item-small${item ? ' ready' : rolling ? ' spinning' : reserved ? ' reserved' : ''}`);
+    });
 
     const kmh = speedKmh(player.speed);
     setText(this.speed, String(kmh));
@@ -242,7 +290,7 @@ export class Hud {
     // Warn after a moment of driving the wrong way, a quick turn around should not flash a banner.
     this.wrongWayTime = race.isWrongWay(player) ? this.wrongWayTime + dt : 0;
     if (this.wrongWayTime > 0.8 && this.bannerTimer <= 0.1) {
-      this.showBanner('Falsche Richtung!', 'final', 0.6);
+      this.showBanner(t('hud.wrongWay'), 'final', 0.6);
     }
 
     if (this.bannerTimer > 0) {
@@ -279,31 +327,34 @@ export class Hud {
   onEvent(event: RaceEvent, race: Race, playerId: number | null): void {
     switch (event.type) {
       case 'countdown':
-        this.showCountdown(event.value > 0 ? String(event.value) : 'LOS!', event.value === 0);
+        this.showCountdown(event.value > 0 ? String(event.value) : t('hud.go'), event.value === 0);
+        if (event.value === 0 && race.ultra) {
+          this.showBanner(t('hud.ultraStart'), 'win', 1.6);
+        }
         break;
       case 'lap':
         if (event.kartId === playerId) {
-          this.showBanner(event.lap === race.laps ? 'Letzte Runde!' : `Runde ${event.lap}`, event.lap === race.laps ? 'final' : 'info');
+          this.showBanner(event.lap === race.laps ? t('hud.finalLap') : t('hud.lapBanner', { lap: event.lap }), event.lap === race.laps ? 'final' : 'info');
         }
         break;
       case 'finish':
         if (event.kartId === playerId) {
-          this.showBanner(`ZIEL! ${event.place}. Platz`, event.place <= 3 ? 'win' : 'info', 4);
+          this.showBanner(t('hud.finishBanner', { n: event.place }), event.place <= 3 ? 'win' : 'info', 4);
         }
         break;
       case 'hit':
         if (event.kartId === playerId) {
-          this.showBanner('Quaaak!', 'hit', 1.2);
+          this.showBanner(t('hud.hit'), 'hit', 1.2);
         }
         break;
       case 'blocked':
         if (event.kartId === playerId) {
-          this.showBanner('Abgewehrt!', 'info', 1.2);
+          this.showBanner(t('hud.blocked'), 'info', 1.2);
         }
         break;
       case 'boost':
         if (event.kartId === playerId && event.source === 'start') {
-          this.showBanner('Raketenstart!', 'win', 1.4);
+          this.showBanner(t('hud.rocketStart'), 'win', 1.4);
         }
         break;
       default:

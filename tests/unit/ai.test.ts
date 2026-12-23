@@ -8,8 +8,8 @@ import { Rng } from '../../src/core/rng';
 import { POND_PARK } from '../../src/core/trackData';
 import { OVAL, place, run, skipCountdown } from './helpers';
 
-function soloRace(track = POND_PARK): Race {
-  return new Race({ track, racers: [{ character: 'frieda', isPlayer: false }], seed: 12, difficulty: 'hard' });
+function soloRace(track = POND_PARK, itemMode: 'normal' | 'ultra' = 'normal'): Race {
+  return new Race({ track, racers: [{ character: 'frieda', isPlayer: false }], seed: 12, difficulty: 'hard', itemMode });
 }
 
 describe('AI driver', () => {
@@ -64,9 +64,41 @@ describe('AI driver', () => {
     const race = soloRace(OVAL);
     skipCountdown(race);
     const kart = race.karts[0]!;
-    kart.item = 'shield';
+    kart.items = ['shield'];
     const events = run(race, 2);
     expect(events.some((e) => e.type === 'itemUse' && e.item === 'shield')).toBe(true);
+  });
+
+  it('fires queued items one after the other', () => {
+    const race = soloRace(OVAL, 'ultra');
+    skipCountdown(race);
+    const kart = race.karts[0]!;
+    kart.items = ['shield', 'shield', 'shield'];
+    const events = run(race, 2);
+    expect(events.filter((e) => e.type === 'itemUse' && e.item === 'shield')).toHaveLength(3);
+  });
+
+  it('keeps firing when the roulette refills the queue in the same step', () => {
+    const race = soloRace(OVAL, 'ultra');
+    skipCountdown(race);
+    const kart = race.karts[0]!;
+    kart.items = ['shield', 'shield'];
+    let refills = 0;
+    let uses = 0;
+    for (let i = 0; i < 60 * 3; i++) {
+      race.step(PHYSICS_DT);
+      for (const event of race.drainEvents()) {
+        if (event.type === 'itemUse') {
+          uses++;
+          // Like a roulette that delivers in the step of the shot: the queue keeps its length.
+          if (refills < 2) {
+            kart.items.push('shield');
+            refills++;
+          }
+        }
+      }
+    }
+    expect(uses).toBe(4);
   });
 
   it('saves a boost for the straight after the corner', () => {
@@ -76,7 +108,7 @@ describe('AI driver', () => {
     kart.lap = 1;
     // Around s = 250 to 320 the oval's first corner is at its tightest.
     place(race, kart, 250, 0, 20);
-    kart.item = 'boost';
+    kart.items = ['boost'];
     const inCorner = run(race, 1.5);
     expect(inCorner.some((e) => e.type === 'itemUse')).toBe(false);
     expect(Math.abs(curvatureAhead(race.track, kart.s, 5, 45))).toBeGreaterThan(1 / 110);

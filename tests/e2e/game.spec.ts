@@ -9,6 +9,8 @@ interface HookState {
   karts: number;
   projectiles: number;
   hazards: number;
+  itemMode: string;
+  language: string;
   fps: number;
   audio: { context: string; music: boolean; engine: boolean };
   player: {
@@ -17,6 +19,7 @@ interface HookState {
     lap: number;
     speed: number;
     item: string | null;
+    items: string[];
     finished: boolean;
     x: number;
     z: number;
@@ -31,6 +34,7 @@ declare global {
       setTimeScale(scale: number): void;
       setAutopilot(enabled: boolean): void;
       giveItem(item: string): void;
+      useItem(item: string): void;
     };
   }
 }
@@ -243,6 +247,75 @@ test('does not set records on autopilot', async ({ page }) => {
   await expect(page.getByTestId('results')).toBeVisible({ timeout: 120_000 });
   await expect(page.getByTestId('record')).toBeHidden();
   expect(await page.evaluate(() => localStorage.getItem('duckrace.records'))).toBeNull();
+});
+
+test('floods the race with items in the ultra mode', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('/?quality=low&speed=3');
+  await expect(page.getByTestId('menu')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('item-mode').locator('button[data-value="ultra"]').click();
+  await expect(page.getByTestId('item-mode').locator('button[data-value="ultra"]')).toHaveClass(/active/);
+  await page.getByTestId('start').click();
+  await waitForRacing(page);
+  await expect(page.getByTestId('ultra-badge')).toBeVisible();
+  expect((await state(page)).itemMode).toBe('ultra');
+
+  // Free items keep coming, the player holds three of them and sees the two after the first one.
+  await page.waitForFunction(() => window.__duckrace?.state().player?.items.length === 3, null, { timeout: 30_000 });
+  await expect(page.getByTestId('item-queue').locator('.ready')).toHaveCount(2);
+  await page.evaluate(() => window.__duckrace!.setTimeScale(0.5));
+  await page.keyboard.press('KeyE');
+  await page.waitForFunction(() => (window.__duckrace?.state().player?.items.length ?? 3) < 3, null, { timeout: 5_000 });
+
+  // The choice is stored like the other settings.
+  await page.keyboard.press('Escape');
+  await page.getByTestId('pause').getByText('Hauptmenü').click();
+  await page.reload();
+  await expect(page.getByTestId('item-mode').locator('button[data-value="ultra"]')).toHaveClass(/active/, { timeout: 30_000 });
+  expect(errors).toEqual([]);
+});
+
+test('switches the language to English and keeps it', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('/');
+  await expect(page.getByTestId('start')).toHaveText("Los geht's!", { timeout: 30_000 });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+  await page.getByTestId('language').locator('button[data-value="en"]').click();
+  await expect(page.getByTestId('start')).toHaveText("Let's go!");
+  await expect(page.locator('.track[data-id="pond-park"] .track-name')).toHaveText('Duck Pond Park');
+  await expect(page.locator('.character[data-id="edgar"] .character-name')).toHaveText('Edgar the Drake');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  expect((await state(page)).language).toBe('en');
+
+  await page.reload();
+  await expect(page.getByTestId('start')).toHaveText("Let's go!", { timeout: 30_000 });
+  await page.getByTestId('start').click();
+  await expect(page.getByTestId('lap')).toHaveText('LAP 1/3');
+  await waitForRacing(page);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('pause').locator('h2')).toHaveText('Paused');
+  expect(errors).toEqual([]);
+});
+
+test.describe('in an English browser', () => {
+  test.use({ locale: 'en-US' });
+
+  test('speaks English on the first visit and German for ?lang=de only', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByTestId('start')).toHaveText("Let's go!", { timeout: 30_000 });
+    await page.goto('/?lang=de');
+    await expect(page.getByTestId('start')).toHaveText("Los geht's!", { timeout: 30_000 });
+    await page.locator('.character[data-id="kiki"]').click();
+    await page.goto('/');
+    await expect(page.getByTestId('start')).toHaveText("Let's go!", { timeout: 30_000 });
+    await expect(page.locator('.character[data-id="kiki"]')).toHaveClass(/selected/);
+
+    // Clicking the language that came from the URL makes it the stored choice.
+    await page.goto('/?lang=de');
+    await page.getByTestId('language').locator('button[data-value="de"]').click();
+    await page.goto('/');
+    await expect(page.getByTestId('start')).toHaveText("Los geht's!", { timeout: 30_000 });
+  });
 });
 
 test.describe('on a phone', () => {

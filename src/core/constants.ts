@@ -74,6 +74,28 @@ export const ITEMS = {
   quackRadius: 16,
   /** A thrower cannot hit itself with its own projectile for this long. */
   ownerGrace: 0.35,
+  /** At most this many projectiles and duckweed patches at once, the oldest one goes first. */
+  maxProjectiles: 40,
+  maxHazards: 30,
+} as const;
+
+/** The ultra item mode: items rain down, every duck holds several of them and fires away. */
+export const ULTRA = {
+  itemSlots: 3,
+  /** Each egg fills this many slots. */
+  itemsPerEgg: 2,
+  rouletteSeconds: 0.4,
+  eggRespawnSeconds: 0.6,
+  /** Every duck gets a free item this often. */
+  giftSeconds: 2.5,
+  /** Spin outs are shorter, there are so many more of them. */
+  spinFactor: 0.7,
+  /** After a spin out a duck cannot be hit again for this long, so it is not hit in a chain. */
+  recoverSeconds: 1.2,
+  duckweedLife: 12,
+  /** The AI fires its items after this many seconds, and waits only this share of its normal patience. */
+  aiItemDelay: [0.1, 0.45],
+  aiPatience: 0.35,
 } as const;
 
 /** After the player finished, the race ends when everyone is through or after this many seconds. */

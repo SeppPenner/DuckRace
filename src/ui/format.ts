@@ -19,11 +19,6 @@ export function formatGap(seconds: number | null, winner: number | null): string
   return gap <= 0.004 ? '' : `+${gap.toFixed(2)}`;
 }
 
-/** German ordinal for a place: "1." */
-export function placeLabel(place: number): string {
-  return `${place}.`;
-}
-
 /** Simulation speed (units per second, one unit is a metre) in km/h. */
 export function speedKmh(speed: number): number {
   return Math.round(Math.abs(speed) * 3.6);

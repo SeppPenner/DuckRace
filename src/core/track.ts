@@ -13,9 +13,9 @@ export interface PondDefinition {
   radiusZ: number;
 }
 
+/** A track. Its display name lives with the other texts in `src/i18n/strings.ts`. */
 export interface TrackDefinition {
   id: string;
-  name: string;
   /** Closed loop of control points in driving order. The first point is the start line. */
   points: [number, number][];
   /** Width of the asphalt. */
@@ -24,6 +24,8 @@ export interface TrackDefinition {
   shoulder: number;
   /** Rows of item eggs, as fractions of the lap length. */
   itemRows: number[];
+  /** Additional rows of eggs in the ultra item mode. */
+  ultraItemRows?: number[];
   boostPads: BoostPadDefinition[];
   ponds: PondDefinition[];
 }

@@ -1,3 +1,5 @@
+import type { ItemMode } from '../core/items';
+
 /** Best times per track, kept in local storage. */
 export interface TrackRecord {
   race: number | null;
@@ -32,6 +34,11 @@ function readAll(storage: RecordStorage | null): Record<string, TrackRecord> {
 
 function valid(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/** Records are kept per track and item mode, an ultra race is a different sport. */
+export function recordKey(trackId: string, itemMode: ItemMode): string {
+  return itemMode === 'ultra' ? `${trackId}:ultra` : trackId;
 }
 
 export function recordFor(trackId: string, storage: RecordStorage | null): TrackRecord {

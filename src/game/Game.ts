@@ -3,13 +3,15 @@ import { CHARACTERS, type CharacterId } from '../core/characters';
 import { KART, PHYSICS_DT } from '../core/constants';
 import type { RaceEvent } from '../core/events';
 import { type DriverInput, NO_INPUT } from '../core/input';
+import type { ItemType } from '../core/items';
 import { Race, type RacerSetup } from '../core/race';
 import { Rng } from '../core/rng';
 import type { TrackDefinition } from '../core/track';
 import { RACE_LAPS, TRACKS } from '../core/trackData';
+import { type TextKey, language, t } from '../i18n/i18n';
 import { GameRenderer } from '../render/GameRenderer';
 import { Hud } from '../ui/hud';
-import { type RecordResult, browserStorage, submitRecord } from '../ui/records';
+import { type RecordResult, browserStorage, recordKey, submitRecord } from '../ui/records';
 import { type RaceSettings, Screens } from '../ui/screens';
 import { type GamepadSnapshot, type TouchState, inputFrom } from './inputMapping';
 
@@ -60,6 +62,8 @@ export class Game {
   private demoSeed = 1;
   private rouletteTick = 0;
   private rouletteTicks = 0;
+  /** False while the constructor runs, some handlers wait for the whole game. */
+  private ready = false;
 
   constructor(root: HTMLElement, options: GameOptions = {}) {
     this.timeScale = options.timeScale ?? 1;
@@ -79,6 +83,8 @@ export class Game {
       onToggleMute: () => this.sound.toggleMute(),
       onQuality: (quality) => this.renderer.setQuality(quality),
       onTrack: () => this.showDemo(),
+      onItemMode: () => this.showDemo(),
+      onLanguage: () => this.localize(),
       onInteract: () => {
         this.sound.unlock();
         this.sound.click();
@@ -90,6 +96,7 @@ export class Game {
     this.renderer.setQuality(this.screens.settings.quality);
     this.createTouchControls(root);
     this.bindKeys();
+    this.localize();
 
     this.race = this.createDemoRace();
     this.renderer.attach(this.race, null, 'menu');
@@ -99,6 +106,22 @@ export class Game {
       this.screens.showMenu();
     }
     this.exposeTestHook();
+    this.ready = true;
+  }
+
+  /** Brings everything outside the menus to the current language. */
+  private localize(): void {
+    document.documentElement.lang = language();
+    document.querySelector('meta[name="description"]')?.setAttribute('content', t('app.description'));
+    this.hud.localize();
+    this.touchPad?.querySelectorAll<HTMLButtonElement>('button[data-label]').forEach((button) => {
+      button.textContent = t(button.dataset.label as TextKey);
+    });
+    this.renderer.relabel();
+    // The name tags over the karts are built with the race, the menu demo starts over in the new language.
+    if (this.ready && this.mode === 'menu') {
+      this.showDemo();
+    }
   }
 
   start(): void {
@@ -124,6 +147,7 @@ export class Game {
       seed: this.demoSeed++,
       difficulty: 'hard',
       countdown: 0.01,
+      itemMode: this.screens.settings.items,
     });
     return race;
   }
@@ -149,6 +173,7 @@ export class Game {
       laps: settings.laps,
       seed,
       difficulty: settings.difficulty,
+      itemMode: settings.items,
     });
     this.playerId = this.race.player!.id;
     if (this.autopilot) {
@@ -296,7 +321,13 @@ export class Game {
         // Autopilot races are demos, they do not set records.
         this.lastRecord = this.autopilot
           ? null
-          : submitRecord(this.race.track.definition.id, event.time, player.lapTimes, this.race.laps === RACE_LAPS, browserStorage());
+          : submitRecord(
+              recordKey(this.race.track.definition.id, this.race.itemMode),
+              event.time,
+              player.lapTimes,
+              this.race.laps === RACE_LAPS,
+              browserStorage(),
+            );
       }
       if ((event.type === 'raceOver' || event.type === 'finish') && this.mode === 'results') {
         this.screens.updateResults(this.race, this.playerId, this.race.phase === 'finished');
@@ -397,7 +428,7 @@ export class Game {
     pad.className = 'touch hidden';
     pad.innerHTML = `
       <div class="touch-left"><button data-key="left">◀</button><button data-key="right">▶</button></div>
-      <div class="touch-right"><button data-key="item">Item</button><button data-key="drift">Drift</button><button data-key="brake">Bremse</button></div>`;
+      <div class="touch-right"><button data-key="item" data-label="touch.item"></button><button data-key="drift" data-label="touch.drift"></button><button data-key="brake" data-label="touch.brake"></button></div>`;
     root.appendChild(pad);
     pad.querySelectorAll<HTMLButtonElement>('button').forEach((button) => {
       const key = button.dataset.key as keyof TouchState;
@@ -430,6 +461,8 @@ export class Game {
           mode: this.mode,
           phase: this.race.phase,
           track: this.race.track.definition.id,
+          itemMode: this.race.itemMode,
+          language: language(),
           time: this.race.time,
           laps: this.race.laps,
           karts: this.race.karts.length,
@@ -445,6 +478,7 @@ export class Game {
                 lap: player.lap,
                 speed: player.speed,
                 item: player.item,
+                items: [...player.items],
                 finished: player.finished,
                 x: player.pos.x,
                 z: player.pos.y,
@@ -464,14 +498,17 @@ export class Game {
           this.race.setAutopilot(this.playerId, enabled);
         }
       },
-      giveItem: (item: Parameters<Race['useItem']>[1]) => {
+      giveItem: (item: ItemType) => {
         const player = this.race.player;
         if (player) {
-          player.item = item;
+          // Replaces everything the player holds or rolls, so the slots are never overfilled.
+          player.items = [item];
+          player.pendingItems = [];
+          player.rouletteTimer = 0;
         }
       },
       /** Fires an item for the player right away, also on autopilot. */
-      useItem: (item: Parameters<Race['useItem']>[1]) => {
+      useItem: (item: ItemType) => {
         const player = this.race.player;
         if (player && this.race.racing) {
           this.race.useItem(player, item);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CHARACTERS } from '../../src/core/characters';
-import { BOOST, FINISH_GRACE_SECONDS, ITEMS, KART, PHYSICS_DT } from '../../src/core/constants';
+import { BOOST, FINISH_GRACE_SECONDS, ITEMS, KART, PHYSICS_DT, ULTRA } from '../../src/core/constants';
 import type { RaceEvent } from '../../src/core/events';
 import { input } from '../../src/core/input';
 import { distance } from '../../src/core/math';
@@ -131,7 +131,7 @@ describe('Full races', () => {
     expect(ofType(events, 'lap')).toHaveLength(race.karts.length * (race.laps - 1));
   });
 
-  it.each(TRACKS.map((t) => [t.name, t] as const))('lets the AI field finish on %s', (_name, track) => {
+  it.each(TRACKS.map((t) => [t.id, t] as const))('lets the AI field finish on %s', (_name, track) => {
     const race = new Race({ track, racers: allAi, seed: 77, difficulty: 'normal' });
     const events = run(race, 400);
     expect(race.phase).toBe('finished');
@@ -301,7 +301,7 @@ describe('Item eggs and boost pads', () => {
     const race = duel();
     skipCountdown(race);
     const player = race.player!;
-    player.item = 'shield';
+    player.items = ['shield'];
     const egg = race.eggs[1]!;
     place(race, player, egg.s - 3, race.track.project(egg.pos).lateral, 10);
     run(race, 0.4, input({ throttle: 1 }));
@@ -333,10 +333,10 @@ describe('Items in action', () => {
   it('fires an item once per button press', () => {
     const { race, player } = setup();
     place(race, player, 30, 0, 10);
-    player.item = 'boost';
+    player.items = ['boost'];
     const first = run(race, 0.2, input({ throttle: 1, useItem: true }));
     expect(ofType(first, 'itemUse')).toHaveLength(1);
-    player.item = 'boost';
+    player.items = ['boost'];
     const held = run(race, 0.2, input({ throttle: 1, useItem: true }));
     expect(ofType(held, 'itemUse')).toHaveLength(0);
     const again = run(race, 0.2, input({ throttle: 1, useItem: false }));
@@ -543,4 +543,170 @@ describe('Items in action', () => {
     const events = run(race, 0.2, input({ throttle: 1 }));
     expect(ofType(events, 'bump').length).toBeGreaterThan(0);
   });
+});
+
+describe('Item slots and limits', () => {
+  it('breaks an egg with full slots without handing out more', () => {
+    const race = duel({ itemMode: 'ultra' });
+    skipCountdown(race);
+    const player = race.player!;
+    player.lap = 1;
+    player.items = ['shield', 'shield', 'shield'];
+    const egg = race.eggs[2]!;
+    place(race, player, egg.s - 3, race.track.project(egg.pos).lateral, 10);
+    const events = run(race, 0.4, input({ throttle: 1 }));
+    expect(ofType(events, 'eggBreak').some((e) => e.kartId === player.id)).toBe(true);
+    expect(race.freeSlots(player)).toBe(0);
+    expect(player.rouletteTimer).toBe(0);
+    expect(player.pendingItems).toHaveLength(0);
+  });
+
+  it('caps the duckweed on the track, the oldest patch goes first', () => {
+    const race = duel();
+    skipCountdown(race);
+    const player = race.player!;
+    place(race, player, 60, 0, 0);
+    const ids: number[] = [];
+    for (let i = 0; i < ITEMS.maxHazards + 2; i++) {
+      race.useItem(player, 'duckweed');
+      ids.push(race.hazards[race.hazards.length - 1]!.id);
+    }
+    expect(race.hazards).toHaveLength(ITEMS.maxHazards);
+    const gone = ofType(race.drainEvents(), 'hazardGone');
+    expect(gone.map((e) => e.hazardId)).toEqual(ids.slice(0, 2));
+    expect(race.hazards.map((h) => h.id)).toEqual(ids.slice(2));
+  });
+
+  it('caps the projectiles in flight, the oldest one goes first', () => {
+    const race = duel();
+    skipCountdown(race);
+    const player = race.player!;
+    place(race, player, 60, 0, 0);
+    const ids: number[] = [];
+    for (let i = 0; i < ITEMS.maxProjectiles + 1; i++) {
+      race.useItem(player, 'balloon');
+      ids.push(race.projectiles[race.projectiles.length - 1]!.id);
+    }
+    expect(race.projectiles).toHaveLength(ITEMS.maxProjectiles);
+    expect(ofType(race.drainEvents(), 'projectileGone')).toMatchObject([{ projectileId: ids[0], splashed: false }]);
+    expect(race.projectiles.map((p) => p.id)).toEqual(ids.slice(1));
+  });
+});
+
+describe('Ultra item mode', () => {
+  function ultra(): { race: Race; player: Race['karts'][0]; ai: Race['karts'][0] } {
+    const race = duel({ itemMode: 'ultra' });
+    skipCountdown(race);
+    const [player, ai] = race.karts as [Race['karts'][0], Race['karts'][0]];
+    player.lap = 1;
+    ai.lap = 1;
+    return { race, player, ai };
+  }
+
+  it('adds the ultra egg rows and three item slots', () => {
+    const normal = new Race({ track: POND_PARK, racers: allAi, seed: 1 });
+    const wild = new Race({ track: POND_PARK, racers: allAi, seed: 1, itemMode: 'ultra' });
+    const rows = POND_PARK.itemRows.length;
+    const extra = POND_PARK.ultraItemRows!.length;
+    expect(normal.eggs).toHaveLength(rows * ITEMS.eggLaterals.length);
+    expect(wild.eggs).toHaveLength((rows + extra) * ITEMS.eggLaterals.length);
+    expect(normal.itemSlots).toBe(1);
+    expect(wild.itemSlots).toBe(ULTRA.itemSlots);
+    expect(wild.ultra).toBe(true);
+  });
+
+  it('fills two slots from one egg and hands the items out one after the other', () => {
+    const { race, player } = ultra();
+    const egg = race.eggs[0]!;
+    place(race, player, egg.s - 3, race.track.project(egg.pos).lateral, 10);
+    const events = run(race, 0.3, input({ throttle: 1 }));
+    expect(ofType(events, 'eggBreak').some((e) => e.kartId === player.id)).toBe(true);
+    expect(player.items.length + player.pendingItems.length).toBe(ULTRA.itemsPerEgg);
+    // One roulette after the other: the items arrive a roulette apart, not in the same step.
+    const readyAt: number[] = [];
+    for (let step = 0; step < Math.round((ULTRA.rouletteSeconds * ULTRA.itemsPerEgg + 0.1) / PHYSICS_DT); step++) {
+      race.step(PHYSICS_DT, input({ throttle: 1 }));
+      if (ofType(race.drainEvents(), 'itemReady').some((e) => e.kartId === player.id)) {
+        readyAt.push(step);
+      }
+    }
+    expect(player.items).toHaveLength(ULTRA.itemsPerEgg);
+    expect(readyAt).toHaveLength(ULTRA.itemsPerEgg);
+    expect((readyAt[1]! - readyAt[0]!) * PHYSICS_DT).toBeCloseTo(ULTRA.rouletteSeconds, 1);
+    expect(egg.respawn).toBe(0);
+  });
+
+  it('fires held items in order, one per button press', () => {
+    const { race, player } = ultra();
+    place(race, player, 30, 0, 10);
+    player.items = ['boost', 'shield', 'duckweed'];
+    const used: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const pressed = run(race, 0.1, input({ throttle: 1, useItem: true }));
+      run(race, 0.1, input({ throttle: 1 }));
+      used.push(...ofType(pressed, 'itemUse').map((e) => e.item));
+    }
+    expect(used).toEqual(['boost', 'shield', 'duckweed']);
+    expect(player.items).toHaveLength(0);
+  });
+
+  it('gives every duck a free item now and then', () => {
+    const { race } = ultra();
+    run(race, ULTRA.giftSeconds - 0.1);
+    expect(race.karts.every((k) => k.items.length + k.pendingItems.length === 0)).toBe(true);
+    run(race, 0.2);
+    expect(race.karts.every((k) => k.items.length + k.pendingItems.length === 1)).toBe(true);
+  });
+
+  it('spins a hit duck shorter and protects it for a moment afterwards', () => {
+    const { race, player, ai } = ultra();
+    const quackNextToPlayer = (): RaceEvent[] => {
+      place(race, player, 60, 0, 0);
+      place(race, ai, 52, 3, 0);
+      race.useItem(ai, 'quack');
+      return race.drainEvents();
+    };
+    expect(ofType(quackNextToPlayer(), 'hit')).toMatchObject([{ kartId: player.id }]);
+    const spin = ITEMS.spinSeconds * ULTRA.spinFactor;
+    expect(player.spinTimer).toBeCloseTo(spin);
+    run(race, spin + 0.05);
+    expect(player.spinning).toBe(false);
+    expect(player.recovering).toBe(true);
+    expect(ofType(quackNextToPlayer(), 'hit')).toHaveLength(0);
+    run(race, ULTRA.recoverSeconds);
+    expect(player.recovering).toBe(false);
+    expect(ofType(quackNextToPlayer(), 'hit')).toMatchObject([{ kartId: player.id }]);
+  });
+
+  it('lets a recovering duck pass duckweed without clearing it for the next one', () => {
+    const { race, player, ai } = ultra();
+    place(race, ai, 40, 0, 0);
+    race.useItem(ai, 'duckweed');
+    const hazard = race.hazards[0]!;
+    player.recoverTimer = 2;
+    place(race, player, race.track.project(hazard.pos).s - 4, race.track.project(hazard.pos).lateral, 12);
+    const events = run(race, 0.8);
+    expect(ofType(events, 'hit')).toHaveLength(0);
+    expect(race.hazards).toHaveLength(1);
+  });
+
+  it('keeps duckweed only for a short while', () => {
+    const { race, player } = ultra();
+    place(race, player, 60, 0, 0);
+    race.useItem(player, 'duckweed');
+    expect(race.hazards[0]!.life).toBe(ULTRA.duckweedLife);
+  });
+
+  it.each(TRACKS.map((t) => [t.id, t] as const))('lets the AI field finish an ultra race on %s with far more items', (_name, track) => {
+    const itemUses = (itemMode: 'normal' | 'ultra'): number => {
+      const race = new Race({ track, racers: allAi, seed: 77, itemMode });
+      const events = run(race, 400);
+      expect(race.phase).toBe('finished');
+      expect(ofType(events, 'finish')).toHaveLength(6);
+      return ofType(events, 'itemUse').length;
+    };
+    const normal = itemUses('normal');
+    const wild = itemUses('ultra');
+    expect(wild).toBeGreaterThan(normal * 4);
+  }, 30_000);
 });

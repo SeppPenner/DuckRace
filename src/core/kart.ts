@@ -40,9 +40,15 @@ export class Kart {
   wallCooldown = 0;
   bumpCooldown = 0;
 
-  item: ItemType | null = null;
+  /** Items ready to use, the first one fires next. */
+  items: ItemType[] = [];
+  /** Items still spinning in the roulette, one after the other. */
+  pendingItems: ItemType[] = [];
   rouletteTimer = 0;
-  pendingItem: ItemType | null = null;
+  /** Items fired with the button so far. The AI watches it, the queue can refill in the same step. */
+  itemsFired = 0;
+  /** Counts down from a hit: the spin out and in the ultra mode a short time after it. No new hit lands meanwhile. */
+  recoverTimer = 0;
   /** The use button state of the previous step, items fire on the rising edge. */
   useHeld = false;
 
@@ -78,6 +84,16 @@ export class Kart {
     return this.spinTimer > 0;
   }
 
+  /** The item that fires next, or null. */
+  get item(): ItemType | null {
+    return this.items[0] ?? null;
+  }
+
+  /** Back on the road after a spin out but still protected from the next hit. */
+  get recovering(): boolean {
+    return this.recoverTimer > 0 && !this.spinning;
+  }
+
   get boosting(): boolean {
     return this.boosts.length > 0;
   }
@@ -111,9 +127,12 @@ export class Kart {
     emit({ type: 'boost', kartId: this.id, source });
   }
 
-  /** Something hit the kart. A shield absorbs one hit, the tailwind absorbs all of them. */
-  hit(spinSeconds: number = ITEMS.spinSeconds): HitResult {
-    if (this.finished || this.spinning) {
+  /**
+   * Something hit the kart. A shield absorbs one hit, the tailwind absorbs all of them.
+   * After a spin out the kart ignores further hits for `recoverSeconds`.
+   */
+  hit(spinSeconds: number = ITEMS.spinSeconds, recoverSeconds = 0): HitResult {
+    if (this.finished || this.spinning || this.recoverTimer > 0) {
       return 'ignored';
     }
     if (this.tailwindTimer > 0) {
@@ -124,6 +143,7 @@ export class Kart {
       return 'blocked';
     }
     this.spinTimer = spinSeconds;
+    this.recoverTimer = spinSeconds + recoverSeconds;
     this.speed *= ITEMS.hitSpeedFactor;
     this.cancelDrift();
     this.boosts = [];
@@ -144,6 +164,7 @@ export class Kart {
     }
     this.boosts = this.boosts.filter((b) => b.remaining > 1e-9);
     this.spinTimer = Math.max(0, this.spinTimer - dt);
+    this.recoverTimer = Math.max(0, this.recoverTimer - dt);
     this.shieldTimer = Math.max(0, this.shieldTimer - dt);
     this.tailwindTimer = Math.max(0, this.tailwindTimer - dt);
     this.padCooldown = Math.max(0, this.padCooldown - dt);

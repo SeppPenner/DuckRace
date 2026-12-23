@@ -1,9 +1,9 @@
 import { AiDriver, DIFFICULTY_SPEED, type Difficulty, type RaceView } from './ai';
 import type { CharacterId } from './characters';
-import { BOOST, COUNTDOWN_SECONDS, FINISH_GRACE_SECONDS, ITEMS, KART } from './constants';
+import { BOOST, COUNTDOWN_SECONDS, FINISH_GRACE_SECONDS, ITEMS, KART, ULTRA } from './constants';
 import type { EmitEvent, HitCause, RaceEvent } from './events';
 import { type DriverInput, NO_INPUT } from './input';
-import { type Hazard, type ItemEgg, type ItemType, type Projectile, rollItem } from './items';
+import { type Hazard, type ItemEgg, type ItemMode, type ItemType, type Projectile, rollItem } from './items';
 import { Kart } from './kart';
 import { type Vec2, angleDiff, angleOf, clamp, distanceSq, dot, fromAngle, lerp, sub, wrapAngle } from './math';
 import { Rng } from './rng';
@@ -22,6 +22,7 @@ export interface RaceOptions {
   seed?: number;
   difficulty?: Difficulty;
   countdown?: number;
+  itemMode?: ItemMode;
 }
 
 export type RacePhase = 'countdown' | 'racing' | 'finished';
@@ -42,6 +43,9 @@ export class Race implements RaceView {
   readonly track: Track;
   readonly laps: number;
   readonly difficulty: Difficulty;
+  readonly itemMode: ItemMode;
+  /** How many items a kart can hold at once, ready ones and those in the roulette together. */
+  readonly itemSlots: number;
   readonly karts: Kart[];
   readonly eggs: ItemEgg[];
   readonly boostPads: BoostPad[];
@@ -65,6 +69,8 @@ export class Race implements RaceView {
   private readonly ramContacts = new Set<string>();
   /** Karts that crossed the finish line during the current step, with the exact crossing time. */
   private finishers: { kart: Kart; time: number }[] = [];
+  /** Seconds until every duck gets a free item, only in the ultra mode. */
+  private giftTimer: number = ULTRA.giftSeconds;
   private readonly emit: EmitEvent = (event) => {
     this.events.push(event);
   };
@@ -79,6 +85,8 @@ export class Race implements RaceView {
     this.track = new Track(options.track);
     this.laps = options.laps ?? RACE_LAPS;
     this.difficulty = options.difficulty ?? 'normal';
+    this.itemMode = options.itemMode ?? 'normal';
+    this.itemSlots = this.ultra ? ULTRA.itemSlots : 1;
     this.rng = new Rng(options.seed ?? 1);
     this.time = -(options.countdown ?? COUNTDOWN_SECONDS);
     this.lastCountdownValue = Math.ceil(-this.time) + 1;
@@ -105,7 +113,8 @@ export class Race implements RaceView {
     });
 
     this.eggs = [];
-    for (const row of options.track.itemRows) {
+    const rows = this.ultra ? [...options.track.itemRows, ...(options.track.ultraItemRows ?? [])] : options.track.itemRows;
+    for (const row of rows) {
       const s = this.track.wrap(row * this.track.length);
       for (const lateral of ITEMS.eggLaterals) {
         this.eggs.push({ index: this.eggs.length, s, pos: this.track.toWorld(s, lateral), respawn: 0 });
@@ -120,6 +129,10 @@ export class Race implements RaceView {
 
   get racing(): boolean {
     return this.phase === 'racing';
+  }
+
+  get ultra(): boolean {
+    return this.itemMode === 'ultra';
   }
 
   get player(): Kart | undefined {
@@ -188,6 +201,7 @@ export class Race implements RaceView {
     this.updatePlaces();
 
     this.updateEggs(dt);
+    this.updateGifts(dt);
     this.updateBoostPads();
     this.updateProjectiles(dt);
     this.updateHazards(dt);
@@ -263,18 +277,59 @@ export class Race implements RaceView {
   private updateItems(kart: Kart, input: DriverInput, dt: number): void {
     if (kart.rouletteTimer > 0) {
       kart.rouletteTimer = Math.max(0, kart.rouletteTimer - dt);
-      if (kart.rouletteTimer === 0 && kart.pendingItem) {
-        kart.item = kart.pendingItem;
-        kart.pendingItem = null;
-        this.emit({ type: 'itemReady', kartId: kart.id, item: kart.item });
+      const item = kart.rouletteTimer === 0 ? kart.pendingItems.shift() : undefined;
+      if (item) {
+        kart.items.push(item);
+        this.emit({ type: 'itemReady', kartId: kart.id, item });
+        if (kart.pendingItems.length > 0) {
+          kart.rouletteTimer = this.rouletteSeconds;
+        }
       }
     }
     const pressed = input.useItem && !kart.useHeld;
     kart.useHeld = input.useItem;
-    if (pressed && kart.item !== null && !kart.spinning && !kart.finished) {
-      const item = kart.item;
-      kart.item = null;
+    const item = kart.item;
+    if (pressed && item !== null && !kart.spinning && !kart.finished) {
+      kart.items.shift();
+      kart.itemsFired++;
       this.useItem(kart, item);
+    }
+  }
+
+  private get rouletteSeconds(): number {
+    return this.ultra ? ULTRA.rouletteSeconds : ITEMS.rouletteSeconds;
+  }
+
+  /** Free item slots of a kart. */
+  freeSlots(kart: Kart): number {
+    return Math.max(0, this.itemSlots - kart.items.length - kart.pendingItems.length);
+  }
+
+  /** Rolls up to `count` items for the free slots of `kart`, they arrive through the roulette. */
+  private grantItems(kart: Kart, count: number): void {
+    const granted = Math.min(count, this.freeSlots(kart));
+    for (let i = 0; i < granted; i++) {
+      kart.pendingItems.push(rollItem(this.rng, kart.place, this.karts.length, this.itemMode));
+    }
+    if (granted > 0 && kart.rouletteTimer === 0) {
+      kart.rouletteTimer = this.rouletteSeconds;
+    }
+  }
+
+  /** In the ultra mode every duck still racing gets a free item now and then. */
+  private updateGifts(dt: number): void {
+    if (!this.ultra) {
+      return;
+    }
+    this.giftTimer -= dt;
+    if (this.giftTimer > 0) {
+      return;
+    }
+    this.giftTimer += ULTRA.giftSeconds;
+    for (const kart of this.karts) {
+      if (!kart.finished) {
+        this.grantItems(kart, 1);
+      }
     }
   }
 
@@ -300,6 +355,10 @@ export class Race implements RaceView {
           y: kart.pos.y + forward.y * (KART.radius + 1.6),
         };
         const balloon = item === 'balloon';
+        if (this.projectiles.length >= ITEMS.maxProjectiles) {
+          const oldest = this.projectiles.shift()!;
+          this.emit({ type: 'projectileGone', projectileId: oldest.id, kind: oldest.kind, pos: { ...oldest.pos }, splashed: false });
+        }
         this.projectiles.push({
           id: this.nextEntityId++,
           kind: item,
@@ -316,6 +375,10 @@ export class Race implements RaceView {
         break;
       }
       case 'duckweed':
+        if (this.hazards.length >= ITEMS.maxHazards) {
+          const oldest = this.hazards.shift()!;
+          this.emit({ type: 'hazardGone', hazardId: oldest.id, pos: { ...oldest.pos } });
+        }
         this.hazards.push({
           id: this.nextEntityId++,
           kind: 'duckweed',
@@ -325,7 +388,7 @@ export class Race implements RaceView {
             y: kart.pos.y - forward.y * (KART.radius + ITEMS.duckweedRadius + 0.6),
           },
           age: 0,
-          life: ITEMS.duckweedLife,
+          life: this.ultra ? ULTRA.duckweedLife : ITEMS.duckweedLife,
         });
         break;
       case 'quack': {
@@ -348,7 +411,7 @@ export class Race implements RaceView {
   }
 
   private hitKart(target: Kart, cause: HitCause, byKartId: number | null, spinSeconds: number): void {
-    const result = target.hit(spinSeconds);
+    const result = this.ultra ? target.hit(spinSeconds * ULTRA.spinFactor, ULTRA.recoverSeconds) : target.hit(spinSeconds);
     if (result === 'spun') {
       this.emit({ type: 'hit', kartId: target.id, byKartId, cause, pos: { ...target.pos } });
     } else if (result === 'blocked') {
@@ -440,8 +503,8 @@ export class Race implements RaceView {
     kart.finished = true;
     kart.place = this.finishCount;
     kart.finishTime = time;
-    kart.item = null;
-    kart.pendingItem = null;
+    kart.items = [];
+    kart.pendingItems = [];
     kart.rouletteTimer = 0;
     this.emit({ type: 'finish', kartId: kart.id, place: kart.place, time });
     if (kart.isPlayer) {
@@ -490,12 +553,10 @@ export class Race implements RaceView {
         if (kart.finished || distanceSq(kart.pos, egg.pos) > radiusSq) {
           continue;
         }
-        egg.respawn = ITEMS.eggRespawnSeconds;
+        egg.respawn = this.ultra ? ULTRA.eggRespawnSeconds : ITEMS.eggRespawnSeconds;
         this.emit({ type: 'eggBreak', eggIndex: egg.index, kartId: kart.id, pos: { ...egg.pos } });
-        if (kart.item === null && kart.rouletteTimer === 0) {
-          kart.rouletteTimer = ITEMS.rouletteSeconds;
-          kart.pendingItem = rollItem(this.rng, kart.place, this.karts.length);
-        }
+        // A kart with full slots still breaks the egg, it just gets nothing out of it.
+        this.grantItems(kart, this.ultra ? ULTRA.itemsPerEgg : 1);
         break;
       }
     }
@@ -607,7 +668,8 @@ export class Race implements RaceView {
           if (kart.id === hazard.ownerId && hazard.age < ITEMS.ownerGrace * 2) {
             continue;
           }
-          if (kart.spinning || kart.finished) {
+          // A spinning or recovering duck cannot be hit, it drives through and leaves the patch for the next one.
+          if (kart.recoverTimer > 0 || kart.spinning || kart.finished) {
             continue;
           }
           if (distanceSq(kart.pos, hazard.pos) <= hitDist * hitDist) {

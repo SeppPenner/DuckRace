@@ -5,7 +5,6 @@ export const RACE_LAPS = 3;
 
 export const POND_PARK: TrackDefinition = {
   id: 'pond-park',
-  name: 'Ententeich-Park',
   points: [
     [-54, 135],
     [36, 137],
@@ -34,6 +33,7 @@ export const POND_PARK: TrackDefinition = {
   roadWidth: 18,
   shoulder: 7,
   itemRows: [0.17, 0.46, 0.74],
+  ultraItemRows: [0.29, 0.59, 0.86],
   boostPads: [
     { at: 0.07, lateral: 0 },
     { at: 0.36, lateral: -3 },
@@ -48,7 +48,6 @@ export const POND_PARK: TrackDefinition = {
 
 export const MILL_SUNSET: TrackDefinition = {
   id: 'mill-sunset',
-  name: 'Mühlenbach im Abendrot',
   points: [
     [-150, 70],
     [-50, 78],
@@ -70,6 +69,7 @@ export const MILL_SUNSET: TrackDefinition = {
   roadWidth: 18,
   shoulder: 7,
   itemRows: [0.2, 0.5, 0.78],
+  ultraItemRows: [0.33, 0.64, 0.93],
   boostPads: [
     { at: 0.08, lateral: 0 },
     { at: 0.42, lateral: 0 },
