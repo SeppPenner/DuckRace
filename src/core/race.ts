@@ -86,7 +86,7 @@ export class Race implements RaceView {
     this.laps = options.laps ?? RACE_LAPS;
     this.difficulty = options.difficulty ?? 'normal';
     this.itemMode = options.itemMode ?? 'normal';
-    this.itemSlots = this.ultra ? ULTRA.itemSlots : 1;
+    this.itemSlots = this.ultra ? ULTRA.itemSlots : ITEMS.itemSlots;
     this.rng = new Rng(options.seed ?? 1);
     this.time = -(options.countdown ?? COUNTDOWN_SECONDS);
     this.lastCountdownValue = Math.ceil(-this.time) + 1;

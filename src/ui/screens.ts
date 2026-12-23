@@ -197,6 +197,7 @@ export class Screens {
         <p class="hint">${t('help.gamepad')}</p>
         <p class="hint">${t('help.rocketStart')}</p>
         <h3>${t('help.items')}</h3>
+        <p class="hint">${t('help.itemSlots')}</p>
         <table class="help-items">${items}</table>
         <p class="hint">${t('help.ultra')}</p>
         <button class="btn primary close-help">${t('help.close')}</button>

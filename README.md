@@ -16,7 +16,8 @@ crack item eggs, throw water balloons and send a pike after the duck in front of
 * Two tracks: Ententeich-Park, a sunny park circuit with a wooden bridge across the pond, and Mühlenbach im Abendrot, a sunset
   course with glowing lanterns, fireflies and a windmill. Both have boost pads and a grandstand full of cheering ducks
 * Drifting with three mini turbo stages, boost pads and a rocket start for well timed throttle
-* Seven items from the item eggs: bread crumb turbo, water balloon, pike, duckweed, feather shield, mega quack and tailwind
+* Seven items from the item eggs: bread crumb turbo, water balloon, pike, duckweed, feather shield, mega quack and tailwind.
+  Every duck carries two of them
 * An ultra item mode in which items rain down, see below
 * Five AI opponents in three difficulties, with items handed out by race position
 * Bloom, speed blur, particles for sparks, flames, splashes and feathers, skid marks and animated water
@@ -26,8 +27,9 @@ crack item eggs, throw water balloons and send a pike after the duck in front of
 * German and English, see [Languages](#languages)
 
 ## Items
-A duck holds one item at a time. While it holds one, or while the roulette still spins, a further egg breaks but gives
-nothing, and it is gone for the others as well until it grows back.
+A duck carries two items: the one it uses next, in the big slot, and one in reserve, in the small slot next to it. The
+item button fires them one after the other. With both slots taken, or rolling in the roulette, a further egg breaks but
+gives nothing, and it is gone for the others as well until it grows back.
 
 In the **ultra** item mode (menu: Items, Ultra) it gets wild:
 
@@ -156,6 +158,7 @@ one fails when German text shows up in the code outside the table.
 | `help.gamepad` | Gamepad: RT Gas, LT Bremse, Stick lenkt, RB driftet, B benutzt das Item. | Gamepad: RT accelerates, LT brakes, the stick steers, RB drifts, B uses the item. |
 | `help.rocketStart` | Tipp: Gib Gas, kurz bevor das „LOS!“ kommt, dann gibt es einen Raketenstart. | Tip: hit the throttle just before the "GO!" for a rocket start. |
 | `help.items` | Items | Items |
+| `help.itemSlots` | Du trägst zwei Items: eins zum Einsetzen und eins in Reserve. E setzt sie nacheinander ein. | You carry two items: one to use and one in reserve. E uses them one after the other. |
 | `help.ultra` | Ultra-Modus: Items ohne Ende. Drei passen auf Vorrat, jedes Ei bringt zwei und alle paar Sekunden gibt es eins geschenkt. | Ultra mode: items without end. You hold up to three, every egg brings two and every few seconds one comes for free. |
 | `help.close` | Alles klar | Got it |
 | `pause.title` | Pause | Paused |

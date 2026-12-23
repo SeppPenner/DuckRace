@@ -51,6 +51,8 @@ export const BOOST = {
 } as const;
 
 export const ITEMS = {
+  /** Items a duck can hold at once: the one it fires next and one in reserve. */
+  itemSlots: 2,
   rouletteSeconds: 1.1,
   eggRespawnSeconds: 2.5,
   eggPickupRadius: 2.4,

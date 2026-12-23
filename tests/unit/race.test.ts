@@ -297,16 +297,38 @@ describe('Item eggs and boost pads', () => {
     expect(egg.respawn).toBe(0);
   });
 
-  it('does not hand out a second item while one is held', () => {
+  it('keeps a second item in reserve and fires both one after the other', () => {
     const race = duel();
     skipCountdown(race);
     const player = race.player!;
+    player.lap = 1;
     player.items = ['shield'];
     const egg = race.eggs[1]!;
     place(race, player, egg.s - 3, race.track.project(egg.pos).lateral, 10);
     run(race, 0.4, input({ throttle: 1 }));
-    expect(player.rouletteTimer).toBe(0);
+    expect(player.rouletteTimer).toBeGreaterThan(0);
+    run(race, ITEMS.rouletteSeconds, input({ throttle: 1 }));
+    expect(player.items).toHaveLength(ITEMS.itemSlots);
     expect(player.item).toBe('shield');
+    const reserve = player.items[1]!;
+    const first = run(race, 0.1, input({ throttle: 1, useItem: true }));
+    run(race, 0.1, input({ throttle: 1 }));
+    const second = run(race, 0.1, input({ throttle: 1, useItem: true }));
+    expect(ofType([...first, ...second], 'itemUse').map((e) => e.item)).toEqual(['shield', reserve]);
+    expect(player.items).toHaveLength(0);
+  });
+
+  it('breaks an egg with both slots taken without handing out a third item', () => {
+    const race = duel();
+    skipCountdown(race);
+    const player = race.player!;
+    player.items = ['shield', 'boost'];
+    const egg = race.eggs[1]!;
+    place(race, player, egg.s - 3, race.track.project(egg.pos).lateral, 10);
+    const events = run(race, 0.4, input({ throttle: 1 }));
+    expect(ofType(events, 'eggBreak').some((e) => e.kartId === player.id)).toBe(true);
+    expect(player.rouletteTimer).toBe(0);
+    expect(player.items).toEqual(['shield', 'boost']);
   });
 
   it('boosts karts that drive over a pad', () => {
@@ -610,7 +632,7 @@ describe('Ultra item mode', () => {
     const extra = POND_PARK.ultraItemRows!.length;
     expect(normal.eggs).toHaveLength(rows * ITEMS.eggLaterals.length);
     expect(wild.eggs).toHaveLength((rows + extra) * ITEMS.eggLaterals.length);
-    expect(normal.itemSlots).toBe(1);
+    expect(normal.itemSlots).toBe(ITEMS.itemSlots);
     expect(wild.itemSlots).toBe(ULTRA.itemSlots);
     expect(wild.ultra).toBe(true);
   });

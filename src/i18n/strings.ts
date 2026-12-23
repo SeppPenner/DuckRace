@@ -67,6 +67,10 @@ export const STRINGS = {
     en: 'Tip: hit the throttle just before the "GO!" for a rocket start.',
   },
   'help.items': { de: 'Items', en: 'Items' },
+  'help.itemSlots': {
+    de: 'Du trägst zwei Items: eins zum Einsetzen und eins in Reserve. E setzt sie nacheinander ein.',
+    en: 'You carry two items: one to use and one in reserve. E uses them one after the other.',
+  },
   'help.ultra': {
     de: 'Ultra-Modus: Items ohne Ende. Drei passen auf Vorrat, jedes Ei bringt zwei und alle paar Sekunden gibt es eins geschenkt.',
     en: 'Ultra mode: items without end. You hold up to three, every egg brings two and every few seconds one comes for free.',
