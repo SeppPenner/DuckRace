@@ -18,7 +18,8 @@ crack item eggs, throw water balloons and send a pike after the duck in front of
 * Five AI opponents in three difficulties, with items handed out by race position
 * Bloom, speed blur, particles for sparks, flames, splashes and feathers, skid marks and animated water
 * Synthesised sound: engine, quacks, item sounds and race music that speeds up in the final lap
-* Keyboard, gamepad and touch controls, a fast graphics mode for weaker machines
+* Best race and lap times per track, kept in the browser
+* Keyboard, gamepad and touch controls, a layout for phones in landscape and a fast graphics mode for weaker machines
 * The user interface is in German
 
 ## Controls
