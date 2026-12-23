@@ -67,7 +67,7 @@ In the **ultra** item mode (menu: Items, Ultra) it gets wild:
 | Sound on and off | `M` | |
 
 ## Basic usage
-DuckRace needs [Node.js](https://nodejs.org/) 22.18 or newer.
+DuckRace needs [Node.js](https://nodejs.org/) 26 or newer (`.nvmrc` names the version for nvm and the CI).
 
 ```bash
 npm install

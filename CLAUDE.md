@@ -43,7 +43,8 @@ npm test
 npm run test:coverage
 ```
 
-- Node 22.18 or newer (the README script runs TypeScript directly). TypeScript stays on 6.0 because
+- Node 26 or newer, `.nvmrc` holds the major version for nvm and the CI, `engines` in `package.json`
+  says the same. The README script runs TypeScript directly with Node. TypeScript stays on 6.0 because
   `typescript-eslint` does not support 7 yet.
 - The simulation runs in fixed steps of `PHYSICS_DT` (1/60 s), the renderer interpolates between the
   last two steps. Never let frame time leak into `src/core`.
