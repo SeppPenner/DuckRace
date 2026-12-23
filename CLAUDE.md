@@ -2,27 +2,66 @@
 
 ## What this is
 
-DuckRace is a new repository, hosted at
-[SeppPenner/DuckRace](https://github.com/SeppPenner/DuckRace) with the default branch `main`. It
-holds no code yet, only `README.md`, `AGENTS.md` and this file. Describe the project here as soon
-as it takes shape: what it is, what it delivers, how the solution and the folders are laid out.
+DuckRace is a kart racing game for the browser in which ducks race each other, hosted at
+[SeppPenner/DuckRace](https://github.com/SeppPenner/DuckRace) with the default branch `main`. It is a
+Vite project with TypeScript and Three.js. There are no asset files: models, textures and sounds are
+all generated in code. The user interface is German.
 
-`README.md` follows the layout of the Serilog sink repositories of the same owner: title, short
-description, badges, then the sections `## Available for`, `## Basic usage`, `## Install`,
-`Change history` and `## Contributors`. Add those sections once there is something to put in them,
-do not fill them with placeholders.
+Layout:
+
+- `src/core/`: the whole game logic, free of DOM and Three.js. `track.ts` (Catmull-Rom spline,
+  projection, surfaces), `kart.ts` (arcade physics, drift, boosts, hits), `items.ts` (item types and
+  odds), `ai.ts` (computer drivers), `race.ts` (countdown, laps, items in action, places, finish),
+  `trackData.ts` (the track definitions), `constants.ts` (all tuning values), `events.ts` (what the
+  simulation reports to the view), `rng.ts` (seeded random numbers).
+- `src/render/`: Three.js. `GameRenderer.ts` owns renderer, scene and post processing and builds the
+  static world once per track (`environment.ts`, `trackView.ts`, `decor.ts`). `entities.ts` keeps
+  karts, projectiles, hazards and eggs in sync with the race, `effects.ts` turns events into
+  particles (`particles.ts`), `camera.ts` is the chase and menu camera, `postfx.ts` bloom and speed blur.
+- `src/ui/`: HUD, menus and results as plain DOM, `format.ts` holds the pure formatting helpers.
+- `src/audio/audio.ts`: Web Audio synthesis of every sound.
+- `src/game/`: `Game.ts` runs the frame loop and glues everything together, `inputMapping.ts` maps
+  keyboard, gamepad and touch to a `DriverInput`.
+- `tests/unit/`: Vitest. `tests/e2e/`: Playwright.
 
 ## Build
 
-There is nothing to build yet. Once there is code, record the exact build and test commands here,
-together with the target frameworks and anything a build needs from the machine.
+```powershell
+npm install
+npm run dev
+npm run build
+```
 
+```powershell
+npm run typecheck
+npm run lint
+npm test
+npm run test:coverage
+```
+
+- Node 22.12 or newer. TypeScript stays on 6.0 because `typescript-eslint` does not support 7 yet.
+- The simulation runs in fixed steps of `PHYSICS_DT` (1/60 s), the renderer interpolates between the
+  last two steps. Never let frame time leak into `src/core`.
+- A race is deterministic for a seed and an input sequence. All randomness in `src/core` goes through
+  `Rng`, never `Math.random`. The renderer may use `Math.random` for pure decoration.
+- Coverage thresholds in `vite.config.ts` apply to `src/core`, `src/ui/format.ts` and
+  `src/game/inputMapping.ts`. New game rules get unit tests that simulate them headless.
+- `window.__duckrace` exposes `state()`, `setTimeScale`, `setAutopilot` and `giveItem` for tests and
+  debugging. URL parameters (`autostart`, `autopilot`, `speed`, `seed`, `laps`, `character`,
+  `difficulty`, `quality`) are listed in the README.
+- To look at the game, take screenshots with Playwright against `npm run dev` and look at them,
+  a passing test does not show that the graphics are right.
 - Never claim a test run happened without running it.
 
 ## Code conventions
 
-None defined yet. Follow the surrounding code once there is some, and write every rule that is not
-obvious from the code into this section instead of keeping it in your head.
+- Coordinates: the simulation works on the ground plane with `Vec2`, `x` is world x and `y` is world
+  z. A growing heading turns to the right as seen by the driver, `perp` and track normals point to
+  the right, positive steering steers right. Models face +x, their yaw is `-heading`.
+- Tuning values belong in `src/core/constants.ts`, not as literals in the logic.
+- The simulation reports to the view only through `RaceEvent`s, the view never changes race state.
+- `strict` TypeScript and ESLint with `curly` and `eqeqeq`. Fix warnings, do not silence them.
+- Visible strings in the game are German with real umlauts.
 
 ## Git
 
@@ -36,10 +75,10 @@ obvious from the code into this section instead of keeping it in your head.
 
 - Commit messages are written **in English only**: short, precise subject line, explanatory body
   when needed.
-- Code comments and comments in project files such as `.csproj` are **always English**, regardless
-  of the language used in the conversation.
+- Code comments and comments in project files are **always English**, regardless of the language
+  used in the conversation.
 - **No em dashes or en dashes** (`—`, `–`), neither in prose, commit messages, code comments nor
   documentation. Use a regular hyphen, comma, colon, parentheses or a separate sentence.
-- German texts (documentation, chat replies) always use real umlauts and ß, never ASCII
-  transliterations such as `ae`, `oe`, `ue` or `ss`. Identifiers, file names and configuration keys
-  stay unchanged where umlauts are technically undesirable.
+- German texts (documentation, chat replies, the game's user interface) always use real umlauts and
+  ß, never ASCII transliterations such as `ae`, `oe`, `ue` or `ss`. Identifiers, file names and
+  configuration keys stay unchanged where umlauts are technically undesirable.

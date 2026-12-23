@@ -1,8 +1,66 @@
 DuckRace
 ====================================
 
-DuckRace is at an early stage, the description follows once the project takes shape.
+DuckRace is a kart racing game for the browser in which ducks race each other. Drift through the corners for mini turbos,
+crack item eggs, throw water balloons and send a pike after the duck in front of you. Built with
+[Three.js](https://threejs.org/) and TypeScript. Every model, texture and sound is generated in code, there are no asset files.
 
 [![GitHub issues](https://img.shields.io/github/issues/SeppPenner/DuckRace.svg)](https://github.com/SeppPenner/DuckRace/issues)
 [![GitHub forks](https://img.shields.io/github/forks/SeppPenner/DuckRace.svg)](https://github.com/SeppPenner/DuckRace/network)
 [![GitHub stars](https://img.shields.io/github/stars/SeppPenner/DuckRace.svg)](https://github.com/SeppPenner/DuckRace/stargazers)
+
+## Features
+* Six ducks in their own karts: Quietschi, Erpel Edgar, Frieda, Mandarina, Bruno and Kiki
+* The track Ententeich-Park: a park circuit with a wooden bridge across the pond, boost pads and a grandstand full of cheering ducks
+* Drifting with three mini turbo stages, boost pads and a rocket start for well timed throttle
+* Seven items from the item eggs: bread crumb turbo, water balloon, pike, duckweed, feather shield, mega quack and tailwind
+* Five AI opponents in three difficulties, with items handed out by race position
+* Bloom, speed blur, particles for sparks, flames, splashes and feathers, skid marks and animated water
+* Keyboard, gamepad and touch controls, a fast graphics mode for weaker machines
+* The user interface is in German
+
+## Controls
+| Action | Keyboard | Gamepad |
+| --- | --- | --- |
+| Accelerate | `↑` or `W` | RT or A |
+| Brake and reverse | `↓` or `S` | LT or X |
+| Steer | `←` `→` or `A` `D` | Left stick or d-pad |
+| Drift (hold and steer, release for the mini turbo) | `Space` | RB or LB |
+| Use item | `E` or `Shift` | B or Y |
+| Pause | `Esc` or `P` | |
+| Sound on and off | `M` | |
+
+## Basic usage
+DuckRace needs [Node.js](https://nodejs.org/) 22.12 or newer.
+
+```bash
+npm install
+npm run dev
+```
+
+Then open http://localhost:5173. `npm run build` writes a static build to `dist`, which any web server can host.
+
+## Tests
+```bash
+npm test                 # unit tests of the simulation
+npm run test:coverage    # the same with a coverage report and thresholds
+npm run typecheck
+npm run lint
+```
+
+The whole race logic (track, kart physics, drifting, items, AI, laps and the finish) lives in `src/core` and does not
+depend on the browser, so the unit tests can simulate complete races.
+
+## URL parameters
+For testing and for sharing a setup:
+
+| Parameter | Meaning |
+| --- | --- |
+| `autostart=1` | Skip the menu and start a race |
+| `character=kiki` | The duck: `quietschi`, `edgar`, `frieda`, `mandarina`, `bruno`, `kiki` |
+| `difficulty=hard` | `easy`, `normal` or `hard` |
+| `laps=1` | Laps per race, 1 to 9 |
+| `quality=low` | `high` or `low` |
+| `autopilot=1` | The AI drives your duck |
+| `speed=4` | Simulation speed factor |
+| `seed=7` | Fixed seed for the race |

@@ -1,0 +1,306 @@
+import { characterById } from '../core/characters';
+import { KART } from '../core/constants';
+import type { RaceEvent } from '../core/events';
+import { ITEM_INFO, ITEM_TYPES } from '../core/items';
+import type { Race } from '../core/race';
+import { cssColor, formatTime, placeClass, speedKmh } from './format';
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, parent?: HTMLElement): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  node.className = className;
+  parent?.appendChild(node);
+  return node;
+}
+
+/** Sets text only when it changed, DOM writes every frame are costly. */
+function setText(node: HTMLElement, text: string): void {
+  if (node.textContent !== text) {
+    node.textContent = text;
+  }
+}
+
+/** Everything drawn over the 3D view during a race. */
+export class Hud {
+  readonly root: HTMLElement;
+  private readonly place: HTMLElement;
+  private readonly placeOf: HTMLElement;
+  private readonly lap: HTMLElement;
+  private readonly time: HTMLElement;
+  private readonly lastLap: HTMLElement;
+  private readonly itemSlot: HTMLElement;
+  private readonly itemIcon: HTMLElement;
+  private readonly itemName: HTMLElement;
+  private readonly speed: HTMLElement;
+  private readonly speedBar: HTMLElement;
+  private readonly driftPips: HTMLElement[];
+  private readonly standings: HTMLElement;
+  private readonly countdown: HTMLElement;
+  private readonly banner: HTMLElement;
+  private readonly minimap: HTMLCanvasElement;
+  private minimapBase: HTMLCanvasElement | null = null;
+  private mapTransform = { scale: 1, offsetX: 0, offsetY: 0 };
+  private rows = new Map<number, HTMLElement>();
+  private bannerTimer = 0;
+  private countdownTimer = 0;
+  private rouletteClock = 0;
+
+  constructor(parent: HTMLElement) {
+    this.root = el('div', 'hud hidden', parent);
+    this.root.dataset.testid = 'hud';
+
+    const left = el('div', 'hud-left', this.root);
+    const placeBox = el('div', 'hud-place', left);
+    this.place = el('span', 'hud-place-num', placeBox);
+    this.placeOf = el('span', 'hud-place-of', placeBox);
+    const info = el('div', 'hud-info', left);
+    this.lap = el('div', 'hud-lap', info);
+    this.lap.dataset.testid = 'lap';
+    this.time = el('div', 'hud-time', info);
+    this.lastLap = el('div', 'hud-lastlap', info);
+    this.standings = el('ol', 'hud-standings', left);
+
+    const right = el('div', 'hud-right', this.root);
+    this.itemSlot = el('div', 'hud-item', right);
+    this.itemSlot.dataset.testid = 'item-slot';
+    this.itemIcon = el('div', 'hud-item-icon', this.itemSlot);
+    this.itemName = el('div', 'hud-item-name', right);
+
+    const meter = el('div', 'hud-speed', this.root);
+    this.speedBar = el('div', 'hud-speed-bar', meter);
+    this.speed = el('div', 'hud-speed-num', meter);
+    el('div', 'hud-speed-unit', meter).textContent = 'km/h';
+    const pips = el('div', 'hud-drift', meter);
+    this.driftPips = [0, 1, 2].map((i) => el('span', `hud-drift-pip tier-${i + 1}`, pips));
+
+    this.minimap = el('canvas', 'hud-minimap', this.root);
+    this.minimap.width = 220;
+    this.minimap.height = 220;
+
+    this.countdown = el('div', 'hud-countdown', parent);
+    this.countdown.dataset.testid = 'countdown';
+    this.banner = el('div', 'hud-banner', parent);
+    this.banner.dataset.testid = 'banner';
+  }
+
+  show(race: Race): void {
+    this.root.classList.remove('hidden');
+    this.buildMinimap(race);
+    this.standings.innerHTML = '';
+    this.rows.clear();
+    for (const kart of race.karts) {
+      const character = characterById(kart.character);
+      const row = el('li', kart.isPlayer ? 'me' : '', this.standings);
+      row.innerHTML = `<span class="pos"></span><span class="dot" style="background:${cssColor(character.colors.kart)}"></span><span class="name">${character.name}</span>`;
+      this.rows.set(kart.id, row);
+    }
+    this.countdown.className = 'hud-countdown';
+    this.banner.className = 'hud-banner';
+  }
+
+  hide(): void {
+    this.root.classList.add('hidden');
+    this.countdown.className = 'hud-countdown';
+    this.banner.className = 'hud-banner';
+  }
+
+  private buildMinimap(race: Race): void {
+    const size = this.minimap.width;
+    const pad = 16;
+    const xs = race.track.samples.map((s) => s.pos.x);
+    const ys = race.track.samples.map((s) => s.pos.y);
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+    const scale = (size - pad * 2) / Math.max(maxX - minX, maxY - minY);
+    this.mapTransform = {
+      scale,
+      offsetX: pad + ((size - pad * 2) - (maxX - minX) * scale) / 2 - minX * scale,
+      offsetY: pad + ((size - pad * 2) - (maxY - minY) * scale) / 2 - minY * scale,
+    };
+    const base = document.createElement('canvas');
+    base.width = size;
+    base.height = size;
+    const ctx = base.getContext('2d')!;
+    const { offsetX, offsetY } = this.mapTransform;
+    for (const pond of race.track.definition.ponds) {
+      ctx.fillStyle = 'rgba(90,190,255,0.45)';
+      ctx.beginPath();
+      ctx.ellipse(pond.center[0] * scale + offsetX, pond.center[1] * scale + offsetY, pond.radiusX * scale, pond.radiusZ * scale, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const path = (): void => {
+      ctx.beginPath();
+      race.track.samples.forEach((s, i) => {
+        const x = s.pos.x * scale + offsetX;
+        const y = s.pos.y * scale + offsetY;
+        if (i === 0) {
+          ctx.moveTo(x, y);
+        } else {
+          ctx.lineTo(x, y);
+        }
+      });
+      ctx.closePath();
+    };
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(10,12,30,0.75)';
+    ctx.lineWidth = 11;
+    path();
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+    ctx.lineWidth = 6;
+    path();
+    ctx.stroke();
+    const start = race.track.samples[0]!;
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo((start.pos.x - start.normal.x * 9) * scale + offsetX, (start.pos.y - start.normal.y * 9) * scale + offsetY);
+    ctx.lineTo((start.pos.x + start.normal.x * 9) * scale + offsetX, (start.pos.y + start.normal.y * 9) * scale + offsetY);
+    ctx.stroke();
+    this.minimapBase = base;
+  }
+
+  private drawMinimap(race: Race, playerId: number | null): void {
+    const ctx = this.minimap.getContext('2d');
+    if (!ctx || !this.minimapBase) {
+      return;
+    }
+    const { scale, offsetX, offsetY } = this.mapTransform;
+    ctx.clearRect(0, 0, this.minimap.width, this.minimap.height);
+    ctx.drawImage(this.minimapBase, 0, 0);
+    for (const p of race.projectiles) {
+      ctx.fillStyle = p.kind === 'pike' ? '#9bd36a' : '#3fa9f5';
+      ctx.beginPath();
+      ctx.arc(p.pos.x * scale + offsetX, p.pos.y * scale + offsetY, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const ordered = [...race.karts].sort((a, b) => (a.id === playerId ? 1 : 0) - (b.id === playerId ? 1 : 0));
+    for (const kart of ordered) {
+      const me = kart.id === playerId;
+      ctx.fillStyle = cssColor(characterById(kart.character).colors.kart);
+      ctx.strokeStyle = me ? '#ffffff' : 'rgba(0,0,0,0.6)';
+      ctx.lineWidth = me ? 3 : 1.5;
+      ctx.beginPath();
+      ctx.arc(kart.pos.x * scale + offsetX, kart.pos.y * scale + offsetY, me ? 6.5 : 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  update(race: Race, playerId: number | null, dt: number): void {
+    const player = race.karts.find((k) => k.id === playerId);
+    if (!player) {
+      return;
+    }
+    setText(this.place, `${player.place}.`);
+    this.place.className = `hud-place-num ${placeClass(player.place)}`;
+    setText(this.placeOf, `/${race.karts.length}`);
+    const lap = Math.min(Math.max(player.lap, 1), race.laps);
+    setText(this.lap, player.finished ? 'ZIEL' : `RUNDE ${lap}/${race.laps}`);
+    const shownTime = player.finishTime ?? Math.max(0, race.time);
+    setText(this.time, formatTime(shownTime));
+    const last = player.lapTimes[player.lapTimes.length - 1];
+    setText(this.lastLap, last !== undefined ? `Letzte Runde ${formatTime(last)}` : '');
+
+    this.rouletteClock += dt;
+    if (player.rouletteTimer > 0) {
+      const index = Math.floor(this.rouletteClock * 14) % ITEM_TYPES.length;
+      setText(this.itemIcon, ITEM_INFO[ITEM_TYPES[index]!].icon);
+      setText(this.itemName, '');
+      this.itemSlot.className = 'hud-item spinning';
+    } else if (player.item) {
+      setText(this.itemIcon, ITEM_INFO[player.item].icon);
+      setText(this.itemName, ITEM_INFO[player.item].name);
+      this.itemSlot.className = 'hud-item ready';
+    } else {
+      setText(this.itemIcon, '');
+      setText(this.itemName, '');
+      this.itemSlot.className = 'hud-item';
+    }
+
+    const kmh = speedKmh(player.speed);
+    setText(this.speed, String(kmh));
+    const ratio = Math.min(1.4, Math.abs(player.speed) / KART.maxSpeed);
+    this.speedBar.style.setProperty('--fill', `${Math.round((ratio / 1.4) * 100)}`);
+    this.speedBar.classList.toggle('boost', player.boosting);
+    this.driftPips.forEach((pip, i) => pip.classList.toggle('on', player.drifting && player.driftTier > i));
+
+    race.standings().forEach((kart, index) => {
+      const row = this.rows.get(kart.id);
+      if (!row) {
+        return;
+      }
+      row.style.transform = `translateY(${index * 100}%)`;
+      setText(row.querySelector('.pos')!, `${index + 1}`);
+      row.classList.toggle('done', kart.finished);
+    });
+
+    this.drawMinimap(race, playerId);
+
+    if (this.bannerTimer > 0) {
+      this.bannerTimer -= dt;
+      if (this.bannerTimer <= 0) {
+        this.banner.className = 'hud-banner';
+      }
+    }
+    if (this.countdownTimer > 0) {
+      this.countdownTimer -= dt;
+      if (this.countdownTimer <= 0) {
+        this.countdown.className = 'hud-countdown';
+      }
+    }
+  }
+
+  showBanner(text: string, kind = 'info', seconds = 2): void {
+    this.banner.textContent = text;
+    // Restart the CSS animation.
+    this.banner.className = 'hud-banner';
+    void this.banner.offsetWidth;
+    this.banner.className = `hud-banner show ${kind}`;
+    this.bannerTimer = seconds;
+  }
+
+  private showCountdown(text: string, go: boolean): void {
+    this.countdown.textContent = text;
+    this.countdown.className = 'hud-countdown';
+    void this.countdown.offsetWidth;
+    this.countdown.className = `hud-countdown show ${go ? 'go' : ''}`;
+    this.countdownTimer = go ? 1.1 : 0.95;
+  }
+
+  onEvent(event: RaceEvent, race: Race, playerId: number | null): void {
+    switch (event.type) {
+      case 'countdown':
+        this.showCountdown(event.value > 0 ? String(event.value) : 'LOS!', event.value === 0);
+        break;
+      case 'lap':
+        if (event.kartId === playerId) {
+          this.showBanner(event.lap === race.laps ? 'Letzte Runde!' : `Runde ${event.lap}`, event.lap === race.laps ? 'final' : 'info');
+        }
+        break;
+      case 'finish':
+        if (event.kartId === playerId) {
+          this.showBanner(`ZIEL! ${event.place}. Platz`, event.place <= 3 ? 'win' : 'info', 4);
+        }
+        break;
+      case 'hit':
+        if (event.kartId === playerId) {
+          this.showBanner('Quaaak!', 'hit', 1.2);
+        }
+        break;
+      case 'blocked':
+        if (event.kartId === playerId) {
+          this.showBanner('Abgewehrt!', 'info', 1.2);
+        }
+        break;
+      case 'boost':
+        if (event.kartId === playerId && event.source === 'start') {
+          this.showBanner('Raketenstart!', 'win', 1.4);
+        }
+        break;
+      default:
+        break;
+    }
+  }
+}
