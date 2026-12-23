@@ -205,6 +205,24 @@ test('races on the sunset track picked in the menu', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('shows the stored best time at the track', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('duckrace.records', JSON.stringify({ 'mill-sunset': { race: 101.5, lap: 32.25 } }));
+  });
+  await page.goto('/');
+  await expect(page.getByTestId('menu')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.track[data-id="mill-sunset"] .track-best')).toHaveText('Bestzeit 1:41.50');
+  await expect(page.locator('.track[data-id="pond-park"] .track-best')).toHaveText('');
+});
+
+test('does not set records on autopilot', async ({ page }) => {
+  test.setTimeout(150_000);
+  await page.goto('/?autostart=1&autopilot=1&laps=1&speed=8&quality=low&seed=6');
+  await expect(page.getByTestId('results')).toBeVisible({ timeout: 120_000 });
+  await expect(page.getByTestId('record')).toBeHidden();
+  expect(await page.evaluate(() => localStorage.getItem('duckrace.records'))).toBeNull();
+});
+
 test.describe('on a phone', () => {
   const phone = devices['Pixel 7 landscape'];
   // The browser type comes from the project, a describe block cannot switch it.

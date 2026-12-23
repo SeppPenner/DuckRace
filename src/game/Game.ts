@@ -6,9 +6,10 @@ import { type DriverInput, NO_INPUT } from '../core/input';
 import { Race, type RacerSetup } from '../core/race';
 import { Rng } from '../core/rng';
 import type { TrackDefinition } from '../core/track';
-import { TRACKS } from '../core/trackData';
+import { RACE_LAPS, TRACKS } from '../core/trackData';
 import { GameRenderer } from '../render/GameRenderer';
 import { Hud } from '../ui/hud';
+import { type RecordResult, browserStorage, submitRecord } from '../ui/records';
 import { type RaceSettings, Screens } from '../ui/screens';
 import { type GamepadSnapshot, type TouchState, inputFrom } from './inputMapping';
 
@@ -54,6 +55,7 @@ export class Game {
   private lastInput: DriverInput = NO_INPUT;
   private fps = 60;
   private lastSettings: RaceSettings;
+  private lastRecord: RecordResult | null = null;
 
   constructor(root: HTMLElement, options: GameOptions = {}) {
     this.timeScale = options.timeScale ?? 1;
@@ -155,6 +157,7 @@ export class Game {
     this.mode = 'race';
     this.accumulator = 0;
     this.resultsTimer = null;
+    this.lastRecord = null;
     this.keys.clear();
     this.tapped.clear();
     this.sound.startEngine();
@@ -229,7 +232,7 @@ export class Game {
       if (this.resultsTimer <= 0) {
         this.resultsTimer = null;
         this.mode = 'results';
-        this.screens.showResults(this.race, this.playerId, this.race.phase === 'finished');
+        this.screens.showResults(this.race, this.playerId, this.race.phase === 'finished', this.lastRecord);
         this.setTouchVisible(false);
       }
     }
@@ -260,6 +263,11 @@ export class Game {
       this.sound.play(event, this.playerId);
       if (event.type === 'finish' && event.kartId === this.playerId) {
         this.resultsTimer = RESULTS_DELAY;
+        const player = this.race.player!;
+        // Autopilot races are demos, they do not set records.
+        this.lastRecord = this.autopilot
+          ? null
+          : submitRecord(this.race.track.definition.id, event.time, player.lapTimes, this.race.laps === RACE_LAPS, browserStorage());
         this.sound.setMusicTempo(MUSIC_BPM);
       }
       if (event.type === 'lap' && event.kartId === this.playerId && event.lap === this.race.laps) {

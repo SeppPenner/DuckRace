@@ -3,6 +3,7 @@ import { CHARACTERS, type CharacterId, characterById } from '../core/characters'
 import type { Race } from '../core/race';
 import { TRACKS } from '../core/trackData';
 import { duckAvatarSvg, trackPreviewSvg } from './avatar';
+import { type RecordResult, browserStorage, recordFor } from './records';
 import { cssColor, formatGap, formatTime, placeClass } from './format';
 
 export type Quality = 'high' | 'low';
@@ -152,7 +153,8 @@ export class Screens {
   private buildMenu(): void {
     const tracks = this.menu.querySelector<HTMLElement>('.tracks')!;
     tracks.innerHTML = TRACKS.map(
-      (t) => `<button class="track" role="radio" data-id="${t.id}">${trackPreviewSvg(t)}<span class="track-name">${t.name}</span></button>`,
+      (t) =>
+        `<button class="track" role="radio" data-id="${t.id}">${trackPreviewSvg(t)}<span class="track-text"><span class="track-name">${t.name}</span><span class="track-best"></span></span></button>`,
     ).join('');
     const characters = this.menu.querySelector<HTMLElement>('.characters')!;
     characters.innerHTML = CHARACTERS.map(
@@ -199,10 +201,13 @@ export class Screens {
       button.classList.toggle('selected', selected);
       button.setAttribute('aria-checked', String(selected));
     });
+    const storage = browserStorage();
     this.menu.querySelectorAll<HTMLButtonElement>('.track').forEach((button) => {
       const selected = button.dataset.id === this.settings.track;
       button.classList.toggle('selected', selected);
       button.setAttribute('aria-checked', String(selected));
+      const best = recordFor(button.dataset.id!, storage).race;
+      button.querySelector('.track-best')!.textContent = best !== null ? `Bestzeit ${formatTime(best)}` : '';
     });
     const mark = (selector: string, value: string): void => {
       this.menu.querySelectorAll<HTMLButtonElement>(`${selector} button`).forEach((b) => b.classList.toggle('active', b.dataset.value === value));
@@ -280,6 +285,7 @@ export class Screens {
   }
 
   showMenu(): void {
+    this.refreshMenu(false);
     this.menu.classList.remove('hidden');
     this.pause.classList.add('hidden');
     this.results.classList.add('hidden');
@@ -296,11 +302,15 @@ export class Screens {
     this.pause.classList.toggle('hidden', !visible);
   }
 
+  private record: RecordResult | null = null;
+
   /** Opens the results card. */
-  showResults(race: Race, playerId: number | null, final: boolean): void {
+  showResults(race: Race, playerId: number | null, final: boolean, record: RecordResult | null = null): void {
+    this.record = record;
     this.results.innerHTML = `
       <div class="card results">
         <h2></h2>
+        <div class="record-badge hidden" data-testid="record"></div>
         <table class="results-table"></table>
         <p class="hint"></p>
         <div class="buttons">
@@ -343,8 +353,18 @@ export class Screens {
     title.textContent = headline;
     title.className = player?.place === 1 ? 'champion' : '';
     card.querySelector('.results-table')!.innerHTML = rows;
-    const parts = [bestLap !== null ? `Deine beste Runde: ${formatTime(bestLap)}` : '', final ? '' : 'Die letzten Enten sind noch unterwegs'];
+    const record = this.record;
+    const parts = [
+      bestLap !== null ? `Deine beste Runde: ${formatTime(bestLap)}` : '',
+      record && record.record.race !== null ? `Bestzeit: ${formatTime(record.record.race)}` : '',
+      record && record.record.lap !== null ? `Rundenrekord: ${formatTime(record.record.lap)}` : '',
+      final ? '' : 'Die letzten Enten sind noch unterwegs',
+    ];
     card.querySelector('.hint')!.textContent = parts.filter(Boolean).join(' · ');
+    const badge = card.querySelector<HTMLElement>('.record-badge')!;
+    const news = [record?.newRace ? 'Neue Bestzeit!' : '', record?.newLap ? 'Neuer Rundenrekord!' : ''].filter(Boolean);
+    badge.textContent = news.join(' ');
+    badge.classList.toggle('hidden', news.length === 0);
   }
 
   get resultsVisible(): boolean {

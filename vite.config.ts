@@ -14,7 +14,7 @@ export default defineConfig({
     environment: 'node',
     coverage: {
       provider: 'v8',
-      include: ['src/core/**/*.ts', 'src/ui/format.ts', 'src/game/inputMapping.ts'],
+      include: ['src/core/**/*.ts', 'src/ui/format.ts', 'src/ui/records.ts', 'src/game/inputMapping.ts'],
       reporter: ['text', 'html'],
       thresholds: {
         lines: 90,
