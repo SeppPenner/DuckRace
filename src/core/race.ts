@@ -135,6 +135,14 @@ export class Race implements RaceView {
     }
   }
 
+  /** True when the kart drives against the direction of the track. */
+  isWrongWay(kart: Kart): boolean {
+    if (!this.racing || kart.finished || kart.spinning || kart.speed < 2) {
+      return false;
+    }
+    return Math.abs(angleDiff(kart.heading, this.track.headingAt(kart.s))) > 2;
+  }
+
   /** Distance driven since the start, used for the ranking. */
   progressOf(kart: Kart): number {
     return (kart.lap - 1) * this.track.length + kart.s;

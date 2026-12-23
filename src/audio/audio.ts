@@ -274,6 +274,10 @@ export class Sound {
         if (mine(event.kartId)) {
           this.hiss(0.15, 0.2, 4000, 9000, 'highpass');
           [660, 880, 1100, 1320].forEach((f, i) => this.tone('triangle', f, f, 0.07, 0.12, i * 0.05));
+          // The item roulette ticks while it spins, a little faster towards the end.
+          for (let i = 0, t = 0.2; t < 1.05; i++, t += 0.09 - i * 0.003) {
+            this.tone('square', 1500 + i * 40, 1500 + i * 40, 0.03, 0.05, t, 3000);
+          }
         }
         break;
       case 'itemReady':

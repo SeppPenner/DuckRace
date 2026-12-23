@@ -262,6 +262,22 @@ describe('Laps and places', () => {
   });
 });
 
+describe('Wrong way', () => {
+  it('notices a kart driving against the track', () => {
+    const race = duel();
+    const player = race.player!;
+    place(race, player, 50, 0, 10);
+    expect(race.isWrongWay(player)).toBe(false);
+    skipCountdown(race);
+    place(race, player, 50, 0, 10);
+    expect(race.isWrongWay(player)).toBe(false);
+    player.heading += Math.PI;
+    expect(race.isWrongWay(player)).toBe(true);
+    player.speed = 0;
+    expect(race.isWrongWay(player)).toBe(false);
+  });
+});
+
 describe('Item eggs and boost pads', () => {
   it('breaks an egg, spins the roulette and hands out an item', () => {
     const race = duel();

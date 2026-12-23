@@ -43,6 +43,7 @@ export class Hud {
   private bannerTimer = 0;
   private countdownTimer = 0;
   private rouletteClock = 0;
+  private wrongWayTime = 0;
 
   constructor(parent: HTMLElement) {
     this.root = el('div', 'hud hidden', parent);
@@ -237,6 +238,12 @@ export class Hud {
     });
 
     this.drawMinimap(race, playerId);
+
+    // Warn after a moment of driving the wrong way, a quick turn around should not flash a banner.
+    this.wrongWayTime = race.isWrongWay(player) ? this.wrongWayTime + dt : 0;
+    if (this.wrongWayTime > 0.8 && this.bannerTimer <= 0.1) {
+      this.showBanner('Falsche Richtung!', 'final', 0.6);
+    }
 
     if (this.bannerTimer > 0) {
       this.bannerTimer -= dt;
