@@ -155,7 +155,7 @@ export class GameRenderer {
     this.race = race;
     this.focusId = focusId;
     this.mode = mode;
-    this.entities = new EntitiesView(race, mode === 'race' ? focusId : null);
+    this.entities = new EntitiesView(race, mode === 'race' ? focusId : null, this.quality === 'high');
     this.effects = new EffectsView(race, this.entities);
     this.scene.add(this.entities.group, this.effects.group);
     this.pendingEvents = [];
@@ -222,6 +222,8 @@ export class GameRenderer {
     this.renderer.setPixelRatio(high ? Math.min(window.devicePixelRatio, 1.5) : 1);
     this.renderer.shadowMap.enabled = high;
     this.lights.sun.castShadow = high;
+    // Only the composer renders into a multisampled target, so only it can blend faded karts smoothly.
+    this.entities?.setMultisampled(high);
     this.scene.traverse((child) => {
       const material = (child as THREE.Mesh).material;
       for (const m of Array.isArray(material) ? material : material ? [material] : []) {

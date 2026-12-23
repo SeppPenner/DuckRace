@@ -3,7 +3,7 @@ import { characterById } from '../core/characters';
 import { ITEMS, KART } from '../core/constants';
 import type { Hazard, Projectile } from '../core/items';
 import type { Kart } from '../core/kart';
-import { clamp, lerp, lerpAngle } from '../core/math';
+import { clamp, lerp, lerpAngle, smoothstep } from '../core/math';
 import type { Race } from '../core/race';
 import { type DuckKartModel, createDuckKart, getShieldMaterial } from './duckModel';
 import { glowTexture } from './textures';
@@ -33,12 +33,25 @@ interface KartView {
  * hash) needs no sorting, so the nested parts of the model never show through
  * each other, and at full opacity it discards nothing.
  */
-function materialsOf(model: DuckKartModel): THREE.Material[] {
+/** How far around its centre a kart covers the view, for the fade of karts in front of the camera. */
+const KART_VIEW_RADIUS = 1.7;
+
+/**
+ * Fading karts stay opaque materials, so they need no sorting. With multisampling, alpha to coverage
+ * blends them smoothly; without it, alpha hashing dithers them.
+ */
+function setFadeMode(material: THREE.Material, multisampled: boolean): void {
+  material.alphaToCoverage = multisampled;
+  material.alphaHash = !multisampled;
+  material.needsUpdate = true;
+}
+
+function materialsOf(model: DuckKartModel, multisampled: boolean): THREE.Material[] {
   const found = new Set<THREE.Material>();
   model.body.traverse((child) => {
     const material = (child as THREE.Mesh).material;
     for (const m of Array.isArray(material) ? material : material ? [material] : []) {
-      m.alphaHash = true;
+      setFadeMode(m, multisampled);
       found.add(m);
     }
   });
@@ -165,7 +178,7 @@ export class EntitiesView {
   private readonly race: Race;
   private readonly focusId: number | null;
 
-  constructor(race: Race, focusId: number | null) {
+  constructor(race: Race, focusId: number | null, multisampled: boolean) {
     this.race = race;
     this.focusId = focusId;
     for (const kart of race.karts) {
@@ -182,7 +195,7 @@ export class EntitiesView {
         tag,
         pose: { position: new THREE.Vector3(), heading: kart.heading, turnRate: 0 },
         lean: 0,
-        materials: materialsOf(model),
+        materials: materialsOf(model, multisampled),
         opacity: 1,
       });
     }
@@ -284,16 +297,49 @@ export class EntitiesView {
   }
 
   /** Karts clearly closer to the camera than the followed one fade out instead of hiding the race. */
+  /** Switches the fade of karts between alpha to coverage (multisampled target) and alpha hashing. */
+  setMultisampled(multisampled: boolean): void {
+    for (const view of this.karts) {
+      for (const material of view.materials) {
+        setFadeMode(material, multisampled);
+      }
+    }
+  }
+
+  /**
+   * Fades karts that stand between the camera and the followed kart, and karts right at the lens.
+   * Karts beside the line of sight stay solid.
+   */
   private fadeKartsInFrontOfTheCamera(cameraPosition: THREE.Vector3): void {
     const focus = this.karts.find((v) => v.kart.id === this.focusId);
-    const focusDistance = focus ? cameraPosition.distanceTo(focus.pose.position) : 0;
+    if (!focus) {
+      for (const view of this.karts) {
+        this.setOpacity(view, 1);
+      }
+      return;
+    }
+    const sightX = focus.pose.position.x - cameraPosition.x;
+    const sightZ = focus.pose.position.z - cameraPosition.z;
+    const focusDistance = Math.max(Math.hypot(sightX, sightZ), 1e-6);
+    const dirX = sightX / focusDistance;
+    const dirZ = sightZ / focusDistance;
     for (const view of this.karts) {
-      if (view === focus || !focus) {
+      if (view === focus) {
         this.setOpacity(view, 1);
         continue;
       }
-      const distance = cameraPosition.distanceTo(view.pose.position);
-      const opacity = distance < focusDistance - 1 ? clamp((distance - 2) / Math.max(1, focusDistance - 3), 0.2, 1) : 1;
+      const dx = view.pose.position.x - cameraPosition.x;
+      const dz = view.pose.position.z - cameraPosition.z;
+      const along = dx * dirX + dz * dirZ;
+      let opacity = 1;
+      if (along > 0 && along < focusDistance - 1) {
+        // Seen from the camera the two karts overlap while their sideways gap is below this reach.
+        const across = Math.abs(dx * dirZ - dz * dirX);
+        const reach = KART_VIEW_RADIUS * (1 + along / focusDistance);
+        opacity = lerp(0.3, 1, smoothstep(reach * 0.5, reach + 1, across));
+      }
+      const distance = Math.hypot(dx, dz);
+      opacity = Math.min(opacity, clamp((distance - 1.5) / 3, 0.3, 1));
       this.setOpacity(view, opacity);
     }
   }
