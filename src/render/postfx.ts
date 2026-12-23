@@ -43,7 +43,7 @@ const SpeedShader = {
         col.r = mix(col.r, texture2D(tDiffuse, vUv + dir * shift).r, 0.6);
         col.b = mix(col.b, texture2D(tDiffuse, vUv - dir * shift).b, 0.6);
       }
-      float vig = smoothstep(0.85, 0.25, dist * (1.0 + uVignette));
+      float vig = 1.0 - smoothstep(0.25, 0.85, dist * (1.0 + uVignette));
       col.rgb *= mix(0.55, 1.0, vig);
       col.rgb += uTint * (1.0 - vig);
       gl_FragColor = col;
@@ -55,7 +55,8 @@ export interface PostFx {
   composer: EffectComposer;
   bloom: UnrealBloomPass;
   speed: ShaderPass;
-  setSize(width: number, height: number): void;
+  /** Sizes in CSS pixels, the composer applies the pixel ratio itself. */
+  setSize(width: number, height: number, pixelRatio: number): void;
 }
 
 export function createPostFx(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, width: number, height: number): PostFx {
@@ -71,9 +72,9 @@ export function createPostFx(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
     composer,
     bloom,
     speed,
-    setSize(w: number, h: number) {
+    setSize(w: number, h: number, pixelRatio: number) {
+      composer.setPixelRatio(pixelRatio);
       composer.setSize(w, h);
-      bloom.setSize(w, h);
     },
   };
 }

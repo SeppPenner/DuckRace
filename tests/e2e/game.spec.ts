@@ -163,3 +163,26 @@ test('remembers the settings and the sound switch', async ({ page }) => {
   await expect(page.locator('.character[data-id="bruno"]')).toHaveClass(/selected/);
   await expect(page.locator('.mute-button')).not.toHaveText(before ?? '');
 });
+
+test('shows URL overrides in the menu without storing them', async ({ page }) => {
+  await page.goto('/?laps=5&difficulty=hard');
+  await expect(page.getByTestId('menu')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.laps button[data-value="5"]')).toHaveClass(/active/);
+  await expect(page.locator('.difficulty button[data-value="hard"]')).toHaveClass(/active/);
+  await page.goto('/');
+  await expect(page.getByTestId('menu')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.laps button[data-value="3"]')).toHaveClass(/active/);
+});
+
+test('lets Enter activate a focused menu button instead of starting a race', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByTestId('menu')).toBeVisible({ timeout: 30_000 });
+  await page.locator('.character[data-id="frieda"]').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.character[data-id="frieda"]')).toHaveClass(/selected/);
+  expect((await state(page)).mode).toBe('menu');
+  await page.locator('body').click({ position: { x: 1100, y: 300 } });
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('hud')).toBeVisible();
+  expect((await state(page)).player?.character).toBe('frieda');
+});

@@ -66,7 +66,7 @@ export function enableShadows<T extends THREE.Object3D>(object: T, cast = true, 
 export function disposeTree(object: THREE.Object3D): void {
   object.traverse((child) => {
     const mesh = child as THREE.Mesh;
-    if (mesh.isMesh || (child as THREE.Points).isPoints) {
+    if (mesh.isMesh || (child as THREE.Points).isPoints || (child as THREE.Sprite).isSprite) {
       mesh.geometry?.dispose();
       const material = mesh.material;
       const materials = Array.isArray(material) ? material : [material];
@@ -80,6 +80,9 @@ export function disposeTree(object: THREE.Object3D): void {
           }
         }
         m.dispose();
+      }
+      if ((child as THREE.InstancedMesh).isInstancedMesh) {
+        (child as THREE.InstancedMesh).dispose();
       }
     }
   });

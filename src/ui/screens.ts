@@ -183,7 +183,7 @@ export class Screens {
     this.refreshMenu();
   }
 
-  private refreshMenu(): void {
+  private refreshMenu(save = true): void {
     this.menu.querySelectorAll<HTMLButtonElement>('.character').forEach((button) => {
       const selected = button.dataset.id === this.settings.character;
       button.classList.toggle('selected', selected);
@@ -195,7 +195,9 @@ export class Screens {
     mark('.difficulty', this.settings.difficulty);
     mark('.laps', String(this.settings.laps));
     mark('.quality', this.settings.quality);
-    saveSettings(this.settings);
+    if (save) {
+      saveSettings(this.settings);
+    }
   }
 
   private wire(): void {
@@ -232,6 +234,13 @@ export class Screens {
     this.mute.classList.toggle('muted', muted);
   }
 
+  /** Overrides from the URL, shown in the menu right away. */
+  applySettings(overrides: Partial<RaceSettings>): void {
+    this.settings = { ...this.settings, ...overrides };
+    // Overrides from the URL are for this visit only, they do not replace the stored choice.
+    this.refreshMenu(false);
+  }
+
   get helpOpen(): boolean {
     return !this.help.classList.contains('hidden');
   }
@@ -261,8 +270,30 @@ export class Screens {
     this.pause.classList.toggle('hidden', !visible);
   }
 
-  /** Fills the results table. Called again while the last ducks are still racing. */
+  /** Opens the results card. */
   showResults(race: Race, playerId: number | null, final: boolean): void {
+    this.results.innerHTML = `
+      <div class="card results">
+        <h2></h2>
+        <table class="results-table"></table>
+        <p class="hint"></p>
+        <div class="buttons">
+          <button class="btn primary again" data-testid="again">Nochmal</button>
+          <button class="btn to-menu">Hauptmenü</button>
+        </div>
+      </div>`;
+    this.results.querySelector('.again')!.addEventListener('click', () => this.handlers.onRestart());
+    this.results.querySelector('.to-menu')!.addEventListener('click', () => this.handlers.onMenu());
+    this.updateResults(race, playerId, final);
+    this.results.classList.remove('hidden');
+  }
+
+  /** Refreshes headline and table while the last ducks come in, the buttons and their focus stay. */
+  updateResults(race: Race, playerId: number | null, final: boolean): void {
+    const card = this.results.querySelector('.results');
+    if (!card) {
+      return;
+    }
     const standings = race.standings();
     const winner = standings[0]?.finishTime ?? null;
     const player = race.karts.find((k) => k.id === playerId);
@@ -282,19 +313,12 @@ export class Screens {
       })
       .join('');
     const headline = player ? (player.place === 1 ? 'Sieg! Du bist die schnellste Ente!' : `Platz ${player.place} von ${race.karts.length}`) : 'Ergebnis';
-    this.results.innerHTML = `
-      <div class="card results">
-        <h2 class="${player?.place === 1 ? 'champion' : ''}">${headline}</h2>
-        <table class="results-table">${rows}</table>
-        <p class="hint">${bestLap !== null ? `Deine beste Runde: ${formatTime(bestLap)}` : ''}${final ? '' : ' · Die letzten Enten sind noch unterwegs'}</p>
-        <div class="buttons">
-          <button class="btn primary again" data-testid="again">Nochmal</button>
-          <button class="btn to-menu">Hauptmenü</button>
-        </div>
-      </div>`;
-    this.results.querySelector('.again')!.addEventListener('click', () => this.handlers.onRestart());
-    this.results.querySelector('.to-menu')!.addEventListener('click', () => this.handlers.onMenu());
-    this.results.classList.remove('hidden');
+    const title = card.querySelector('h2')!;
+    title.textContent = headline;
+    title.className = player?.place === 1 ? 'champion' : '';
+    card.querySelector('.results-table')!.innerHTML = rows;
+    const parts = [bestLap !== null ? `Deine beste Runde: ${formatTime(bestLap)}` : '', final ? '' : 'Die letzten Enten sind noch unterwegs'];
+    card.querySelector('.hint')!.textContent = parts.filter(Boolean).join(' · ');
   }
 
   get resultsVisible(): boolean {

@@ -37,7 +37,10 @@ export class Game {
   private readonly tapped = new Set<string>();
   private readonly touch: TouchState = { left: false, right: false, brake: false, drift: false, item: false };
   private touchEnabled = false;
+  /** True while the touch buttons drive, keyboard or gamepad input switches it off. */
+  private touchDriving = false;
   private touchPad: HTMLElement | null = null;
+  private lastAlpha = 1;
   private race: Race;
   private mode: GameMode = 'menu';
   private playerId: number | null = null;
@@ -73,7 +76,7 @@ export class Game {
         this.sound.click();
       },
     });
-    this.screens.settings = { ...this.screens.settings, ...options.settings };
+    this.screens.applySettings(options.settings ?? {});
     this.lastSettings = { ...this.screens.settings };
     this.screens.setMuted(this.sound.isMuted);
     this.renderer.setQuality(this.screens.settings.quality);
@@ -157,6 +160,13 @@ export class Game {
     this.setTouchVisible(false);
   }
 
+  /** The engine needs an unlocked audio context, an autostarted race gets it on the first input. */
+  private startEngineIfRacing(): void {
+    if (this.mode === 'race' || this.mode === 'paused') {
+      this.sound.startEngine();
+    }
+  }
+
   private setPaused(paused: boolean): void {
     if (paused && this.mode === 'race') {
       this.mode = 'paused';
@@ -210,8 +220,10 @@ export class Game {
       }
     }
 
-    const alpha = this.mode === 'paused' ? 1 : this.accumulator / PHYSICS_DT;
-    this.renderer.render(this.mode === 'paused' ? 0 : dt, alpha);
+    if (this.mode !== 'paused') {
+      this.lastAlpha = this.accumulator / PHYSICS_DT;
+    }
+    this.renderer.render(this.mode === 'paused' ? 0 : dt, this.lastAlpha);
     if (this.mode === 'race' || this.mode === 'results' || this.mode === 'paused') {
       this.hud.update(this.race, this.playerId, real);
     }
@@ -235,8 +247,8 @@ export class Game {
       if (event.type === 'finish' && event.kartId === this.playerId) {
         this.resultsTimer = RESULTS_DELAY;
       }
-      if (event.type === 'raceOver' && this.mode === 'results') {
-        this.screens.showResults(this.race, this.playerId, true);
+      if ((event.type === 'raceOver' || event.type === 'finish') && this.mode === 'results') {
+        this.screens.updateResults(this.race, this.playerId, this.race.phase === 'finished');
       }
     }
   }
@@ -245,28 +257,48 @@ export class Game {
     if (this.mode !== 'race') {
       return NO_INPUT;
     }
-    const pads: GamepadSnapshot[] = [];
-    const list = typeof navigator.getGamepads === 'function' ? navigator.getGamepads() : [];
-    for (const pad of list) {
-      if (pad && pad.connected) {
-        pads.push(pad);
-      }
-    }
+    const pads = this.gamepads();
     const keys = this.tapped.size > 0 ? new Set([...this.keys, ...this.tapped]) : this.keys;
-    return inputFrom(keys, pads, this.touchEnabled ? this.touch : undefined);
+    if (keys.size > 0 || pads.some((p) => p.buttons.some((b) => b.pressed) || Math.abs(p.axes[0] ?? 0) > 0.5)) {
+      this.touchDriving = false;
+    }
+    return inputFrom(keys, pads, this.touchDriving ? this.touch : undefined);
+  }
+
+  /** Connected gamepads. A permissions policy can forbid the API, then there simply are none. */
+  private gamepads(): GamepadSnapshot[] {
+    const pads: GamepadSnapshot[] = [];
+    try {
+      const list = typeof navigator.getGamepads === 'function' ? navigator.getGamepads() : [];
+      for (const pad of list) {
+        if (pad && pad.connected) {
+          pads.push(pad);
+        }
+      }
+    } catch {
+      return [];
+    }
+    return pads;
   }
 
   private bindKeys(): void {
     const gameKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
     window.addEventListener('keydown', (e) => {
       this.sound.unlock();
-      if (gameKeys.has(e.code) && this.mode !== 'menu') {
+      this.startEngineIfRacing();
+      // Enter and Space on a focused button belong to the button.
+      const onControl = e.target instanceof HTMLButtonElement || e.target instanceof HTMLInputElement;
+      if (onControl && (e.code === 'Enter' || e.code === 'Space' || e.code === 'NumpadEnter')) {
+        return;
+      }
+      if (gameKeys.has(e.code) && this.mode === 'race') {
         e.preventDefault();
       }
+      // Held keys count even when the press began before a restart, only shortcuts ignore repeats.
+      this.keys.add(e.code);
       if (e.repeat) {
         return;
       }
-      this.keys.add(e.code);
       this.tapped.add(e.code);
       switch (e.code) {
         case 'Escape':
@@ -309,6 +341,7 @@ export class Game {
 
   private createTouchControls(root: HTMLElement): void {
     this.touchEnabled = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+    this.touchDriving = this.touchEnabled;
     const pad = document.createElement('div');
     pad.className = 'touch hidden';
     pad.innerHTML = `
@@ -320,6 +353,8 @@ export class Game {
       const set = (down: boolean) => (event: PointerEvent): void => {
         event.preventDefault();
         this.sound.unlock();
+        this.startEngineIfRacing();
+        this.touchDriving = true;
         this.touch[key] = down;
         button.classList.toggle('down', down);
       };

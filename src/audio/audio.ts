@@ -12,6 +12,8 @@ export class Sound {
   private noise: AudioBuffer | null = null;
   private engine: { osc: OscillatorNode; sub: OscillatorNode; filter: BiquadFilterNode; gain: GainNode } | null = null;
   private muted: boolean;
+  /** The race wants the engine sound, it starts as soon as the audio context exists. */
+  private engineWanted = false;
 
   constructor() {
     let stored: string | null;
@@ -57,6 +59,9 @@ export class Sound {
     const data = this.noise.getChannelData(0);
     for (let i = 0; i < length; i++) {
       data[i] = Math.random() * 2 - 1;
+    }
+    if (this.engineWanted) {
+      this.startEngine();
     }
   }
 
@@ -166,6 +171,7 @@ export class Sound {
   }
 
   startEngine(): void {
+    this.engineWanted = true;
     if (!this.ctx || !this.master || this.engine) {
       return;
     }
@@ -188,6 +194,7 @@ export class Sound {
   }
 
   stopEngine(): void {
+    this.engineWanted = false;
     if (!this.engine || !this.ctx) {
       return;
     }

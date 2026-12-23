@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KART } from '../../src/core/constants';
+import { ITEMS, KART } from '../../src/core/constants';
 import { distance, dot, length } from '../../src/core/math';
 import { Rng } from '../../src/core/rng';
 import { Track, insidePond } from '../../src/core/track';
@@ -126,9 +126,17 @@ describe.each(TRACKS.map((def) => [def.name, def] as const))('Track %s', (_name,
     for (const row of def.itemRows) {
       expect(row).toBeGreaterThan(0);
       expect(row).toBeLessThan(1);
+      for (const lateral of ITEMS.eggLaterals) {
+        const egg = track.toWorld(row * track.length, lateral);
+        expect(track.isWater(egg)).toBe(false);
+        expect(Math.abs(lateral)).toBeLessThan(track.halfWidth);
+      }
     }
     for (const pad of def.boostPads) {
       expect(Math.abs(pad.lateral)).toBeLessThan(track.halfWidth - 3);
+      for (const ds of [-4, 0, 4]) {
+        expect(track.isWater(track.toWorld(pad.at * track.length + ds, pad.lateral))).toBe(false);
+      }
     }
   });
 });

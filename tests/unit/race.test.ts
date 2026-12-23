@@ -75,6 +75,30 @@ describe('Countdown', () => {
     expect(race.player!.boosting).toBe(true);
   });
 
+  it('says "Los" after exactly three seconds of fixed steps', () => {
+    const race = duel();
+    let steps = 0;
+    while (race.phase === 'countdown') {
+      race.step(PHYSICS_DT);
+      steps++;
+    }
+    expect(steps).toBe(180);
+    expect(race.time).toBe(0);
+  });
+
+  it('counts a throttle press right at the edge of the start window', () => {
+    const race = duel();
+    while (race.time < -BOOST.startWindow[0] - 1e-3) {
+      race.step(PHYSICS_DT);
+    }
+    const events: RaceEvent[] = [];
+    while (race.phase === 'countdown') {
+      race.step(PHYSICS_DT, input({ throttle: 1 }));
+      events.push(...race.drainEvents());
+    }
+    expect(ofType(events, 'boost').some((e) => e.kartId === race.player!.id && e.source === 'start')).toBe(true);
+  });
+
   it('gives no start boost for pressing too early or not at all', () => {
     const early = duel();
     const events = run(early, 3.2, input({ throttle: 1 }));
@@ -129,6 +153,24 @@ describe('Full races', () => {
     expect(race.phase).toBe('finished');
     expect(race.player!.finished).toBe(true);
     expect(race.player!.lapTimes).toHaveLength(3);
+  });
+
+  it('ranks two karts crossing the line in the same step by who crossed first', () => {
+    const race = duel({ laps: 1 });
+    skipCountdown(race);
+    const [player, ai] = race.karts as [Race['karts'][0], Race['karts'][0]];
+    for (const kart of race.karts) {
+      kart.lap = 1;
+      kart.maxLap = 1;
+    }
+    // The player is behind the AI on the grid order but crosses earlier in the step.
+    place(race, player, race.track.length - 0.05, -5, 30);
+    place(race, ai, race.track.length - 0.45, 5, 30);
+    run(race, PHYSICS_DT, input({ throttle: 1 }));
+    expect(player.place).toBe(1);
+    expect(ai.place).toBe(2);
+    expect(player.finishTime!).toBeLessThan(ai.finishTime!);
+    expect(player.lapTimes[0]).toBeCloseTo(player.finishTime!);
   });
 
   it('ends the race a while after the player finished', () => {
@@ -299,17 +341,47 @@ describe('Items in action', () => {
     expect(ofType(events, 'projectileGone')[0]!.splashed).toBe(true);
   });
 
-  it('bounces a balloon off the barrier until it bursts', () => {
+  it('bounces a balloon off the barrier twice and bursts on the third contact', () => {
     const { race, player, ai } = setup();
     place(race, player, 30, 0, 0);
-    place(race, ai, 300, 0, 0);
     player.heading += Math.PI / 2 - 0.05;
     race.useItem(player, 'balloon');
-    const events = run(race, 2);
+    // Clear the way, the balloon flies back and forth across the track.
+    place(race, player, 400, 0, 0);
+    place(race, ai, 600, 0, 0);
+    let maxBounces = 0;
+    const events: RaceEvent[] = [];
+    for (let i = 0; i < 180 && race.projectiles.length > 0; i++) {
+      race.step(PHYSICS_DT);
+      events.push(...race.drainEvents());
+      maxBounces = Math.max(maxBounces, race.projectiles[0]?.bounces ?? maxBounces);
+    }
+    expect(maxBounces).toBe(ITEMS.balloonBounces);
     expect(race.projectiles).toHaveLength(0);
+    expect(ofType(events, 'hit')).toHaveLength(0);
     const gone = ofType(events, 'projectileGone');
     expect(gone).toHaveLength(1);
     expect(gone[0]!.splashed).toBe(true);
+  });
+
+  it('lets projectiles pass karts that already finished', () => {
+    const { race, player, ai } = setup();
+    place(race, ai, 20, 0, 0);
+    place(race, player, 50, 0, 0);
+    player.finished = true;
+    race.useItem(ai, 'balloon');
+    const events = run(race, 1);
+    expect(ofType(events, 'hit')).toHaveLength(0);
+    expect(ofType(events, 'projectileGone')).toHaveLength(0);
+  });
+
+  it('does not let finished karts break eggs', () => {
+    const { race, player } = setup();
+    const egg = race.eggs[0]!;
+    player.finished = true;
+    place(race, player, egg.s - 3, race.track.project(egg.pos).lateral, 10);
+    run(race, 0.4, input({ throttle: 1 }));
+    expect(egg.respawn).toBe(0);
   });
 
   it('lets a balloon fly out after its lifetime', () => {
@@ -396,6 +468,25 @@ describe('Items in action', () => {
     race.useItem(player, 'quack');
     expect(near.spinning).toBe(true);
     expect(far.spinning).toBe(false);
+    expect(player.spinning).toBe(false);
+  });
+
+  it('rams a shielded kart only once per contact', () => {
+    const { race, player, ai } = setup();
+    place(race, player, 50, 0, 0);
+    place(race, ai, 50 + KART.radius, 0, 0);
+    race.useItem(player, 'shield');
+    race.useItem(ai, 'tailwind');
+    const events: RaceEvent[] = [];
+    for (let i = 0; i < 6; i++) {
+      // Keep them pressed together for several steps.
+      place(race, ai, race.track.deltaS(0, player.s) + KART.radius, 0, 0);
+      ai.tailwindTimer = 1;
+      race.step(PHYSICS_DT);
+      events.push(...race.drainEvents());
+    }
+    expect(ofType(events, 'blocked')).toHaveLength(1);
+    expect(ofType(events, 'hit')).toHaveLength(0);
     expect(player.spinning).toBe(false);
   });
 

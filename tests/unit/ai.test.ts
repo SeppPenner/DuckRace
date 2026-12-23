@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AiDriver, curvatureAhead } from '../../src/core/ai';
+import { angleDiff } from '../../src/core/math';
 import { PHYSICS_DT } from '../../src/core/constants';
 import type { RaceEvent } from '../../src/core/events';
 import { Race } from '../../src/core/race';
@@ -59,7 +60,7 @@ describe('AI driver', () => {
     expect(Math.abs(blocked.steer - clear.steer)).toBeGreaterThan(0.1);
   });
 
-  it('uses a shield right away and saves a boost for a straight', () => {
+  it('uses a shield right away', () => {
     const race = soloRace(OVAL);
     skipCountdown(race);
     const kart = race.karts[0]!;
@@ -68,19 +69,41 @@ describe('AI driver', () => {
     expect(events.some((e) => e.type === 'itemUse' && e.item === 'shield')).toBe(true);
   });
 
-  it('reverses with the steering turned so it faces the track again', () => {
+  it('saves a boost for the straight after the corner', () => {
+    const race = soloRace(OVAL);
+    skipCountdown(race);
+    const kart = race.karts[0]!;
+    kart.lap = 1;
+    // Around s = 250 to 320 the oval's first corner is at its tightest.
+    place(race, kart, 250, 0, 20);
+    kart.item = 'boost';
+    const inCorner = run(race, 1.5);
+    expect(inCorner.some((e) => e.type === 'itemUse')).toBe(false);
+    expect(Math.abs(curvatureAhead(race.track, kart.s, 5, 45))).toBeGreaterThan(1 / 110);
+    const later = run(race, 6);
+    expect(later.some((e) => e.type === 'itemUse' && e.item === 'boost')).toBe(true);
+  });
+
+  it('reverses with the steering turned so that it faces along the track again', () => {
     const race = soloRace(OVAL);
     skipCountdown(race);
     const kart = race.karts[0]!;
     place(race, kart, 50, 0, 0);
     kart.heading += Math.PI / 2;
     const driver = new AiDriver(new Rng(4), 0.8);
-    let last = driver.decide(kart, race, PHYSICS_DT);
-    for (let i = 0; i < 100; i++) {
-      last = driver.decide(kart, race, PHYSICS_DT);
+    // Standing still for longer than the stuck time makes the driver back out.
+    let decision = driver.decide(kart, race, PHYSICS_DT);
+    for (let i = 0; i < 80 && decision.throttle >= 0; i++) {
+      decision = driver.decide(kart, race, PHYSICS_DT);
     }
-    expect(last.throttle).toBe(-1);
-    expect(last.steer).not.toBe(0);
+    expect(decision.throttle).toBe(-1);
+    const error = (): number => Math.abs(angleDiff(kart.heading, race.track.headingAt(kart.s)));
+    const before = error();
+    for (let i = 0; i < 50; i++) {
+      kart.step(PHYSICS_DT, driver.decide(kart, race, PHYSICS_DT), race.track, () => undefined);
+    }
+    expect(kart.speed).toBeLessThan(0);
+    expect(error()).toBeLessThan(before - 0.3);
   });
 });
 

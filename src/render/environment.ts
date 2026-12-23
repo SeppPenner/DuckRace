@@ -81,7 +81,7 @@ export function createSky(): THREE.Mesh {
         vec3 dir = normalize(vDir);
         float h = dir.y;
         vec3 col = mix(uHorizon, uTop, pow(max(h, 0.0), 0.55));
-        col = mix(col, uBottom, smoothstep(0.0, -0.25, h));
+        col = mix(col, uBottom, 1.0 - smoothstep(-0.25, 0.0, h));
         float sun = max(dot(dir, uSunDir), 0.0);
         col += vec3(1.0, 0.82, 0.55) * pow(sun, 24.0) * 0.35;
         col += vec3(1.0, 0.97, 0.88) * pow(sun, 900.0) * 6.0;

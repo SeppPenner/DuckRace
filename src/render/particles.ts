@@ -93,7 +93,7 @@ export class ParticleSystem {
           vec2 d = gl_PointCoord - 0.5;
           float r = length(d) * 2.0;
           if (r > 1.0) discard;
-          float soft = ${additive ? 'pow(1.0 - r, 1.6)' : 'smoothstep(1.0, 0.55, r)'};
+          float soft = ${additive ? 'pow(1.0 - r, 1.6)' : '1.0 - smoothstep(0.55, 1.0, r)'};
           gl_FragColor = vec4(vColor, vAlpha * soft);
           #include <colorspace_fragment>
         }

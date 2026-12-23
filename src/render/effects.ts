@@ -59,6 +59,8 @@ export class EffectsView {
     );
     this.skids.count = 0;
     this.skids.renderOrder = 1;
+    // The bounding sphere is computed while the pool is empty, so culling would hide the marks.
+    this.skids.frustumCulled = false;
     this.group.add(this.skids);
 
     for (let i = 0; i < 4; i++) {
@@ -431,5 +433,6 @@ export class EffectsView {
       const material = mesh.material as THREE.Material | undefined;
       material?.dispose();
     });
+    this.skids.dispose();
   }
 }

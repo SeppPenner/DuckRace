@@ -61,6 +61,10 @@ export class Race implements RaceView {
   private playerFinishTime: number | null = null;
   private lastCountdownValue: number;
   private throttlePressedAt: number | null = null;
+  /** Pairs of karts that are touching while one of them has the tailwind, a ram counts once per contact. */
+  private readonly ramContacts = new Set<string>();
+  /** Karts that crossed the finish line during the current step, with the exact crossing time. */
+  private finishers: { kart: Kart; time: number }[] = [];
   private readonly emit: EmitEvent = (event) => {
     this.events.push(event);
   };
@@ -170,7 +174,10 @@ export class Race implements RaceView {
     const previousS = this.karts.map((k) => k.s);
     this.karts.forEach((kart, i) => kart.step(dt, inputs[i]!, this.track, this.emit));
     this.collideKarts(dt);
-    this.karts.forEach((kart, i) => this.updateLap(kart, previousS[i]!));
+    this.karts.forEach((kart, i) => this.updateLap(kart, previousS[i]!, dt));
+    this.awardFinishes();
+    // Places first, the eggs roll their items with the odds of the current place.
+    this.updatePlaces();
 
     this.updateEggs(dt);
     this.updateBoostPads();
@@ -186,12 +193,16 @@ export class Race implements RaceView {
       kart.prevPos = { ...kart.pos };
       kart.prevHeading = kart.heading;
     }
+    // Summing 1/60 steps leaves tiny rounding errors, snap them away so that "Los" comes on time.
+    if (Math.abs(this.time) < 1e-6) {
+      this.time = 0;
+    }
     if (playerInput.throttle > 0) {
       this.throttlePressedAt ??= this.time;
     } else {
       this.throttlePressedAt = null;
     }
-    const value = Math.max(0, Math.ceil(-this.time));
+    const value = Math.max(0, Math.ceil(-this.time - 1e-6));
     if (value < this.lastCountdownValue && value > 0) {
       this.emit({ type: 'countdown', value });
     }
@@ -206,7 +217,7 @@ export class Race implements RaceView {
       let startBoost: boolean;
       if (kart.isPlayer && !this.autopilot.has(kart.id)) {
         const pressed = this.throttlePressedAt;
-        startBoost = pressed !== null && pressed >= -BOOST.startWindow[0] && pressed <= -BOOST.startWindow[1];
+        startBoost = pressed !== null && pressed >= -BOOST.startWindow[0] - 1e-6 && pressed <= -BOOST.startWindow[1] + 1e-6;
       } else {
         startBoost = this.rng.next() < this.drivers.get(kart.id)!.skill * 0.7;
       }
@@ -344,7 +355,11 @@ export class Race implements RaceView {
         const a = this.karts[i]!;
         const b = this.karts[j]!;
         const dSq = distanceSq(a.pos, b.pos);
+        const pair = `${a.id}:${b.id}`;
         if (dSq >= minDist * minDist || dSq < 1e-9) {
+          if (dSq > (minDist + 0.5) * (minDist + 0.5)) {
+            this.ramContacts.delete(pair);
+          }
           continue;
         }
         const d = Math.sqrt(dSq);
@@ -356,10 +371,12 @@ export class Race implements RaceView {
         const va = fromAngle(a.heading);
         const vb = fromAngle(b.heading);
         const closing = dot(va, n) * a.speed - dot(vb, n) * b.speed;
-        if (a.tailwindTimer > 0 && b.tailwindTimer === 0) {
-          this.hitKart(b, 'tailwind', a.id, ITEMS.lightSpinSeconds);
-        } else if (b.tailwindTimer > 0 && a.tailwindTimer === 0) {
-          this.hitKart(a, 'tailwind', b.id, ITEMS.lightSpinSeconds);
+        const rammer = a.tailwindTimer > 0 && b.tailwindTimer === 0 ? a : b.tailwindTimer > 0 && a.tailwindTimer === 0 ? b : null;
+        if (rammer) {
+          if (!this.ramContacts.has(pair)) {
+            this.ramContacts.add(pair);
+            this.hitKart(rammer === a ? b : a, 'tailwind', rammer.id, ITEMS.lightSpinSeconds);
+          }
         } else if (closing > 3 && a.bumpCooldown === 0 && b.bumpCooldown === 0) {
           a.speed *= KART.bumpSpeedFactor;
           b.speed *= KART.bumpSpeedFactor;
@@ -373,23 +390,27 @@ export class Race implements RaceView {
     }
   }
 
-  private updateLap(kart: Kart, previousS: number): void {
+  private updateLap(kart: Kart, previousS: number, dt: number): void {
     const half = this.track.length / 2;
     const ds = kart.s - previousS;
     if (ds < -half) {
       kart.lap++;
       if (kart.lap > kart.maxLap) {
         kart.maxLap = kart.lap;
+        // When during this step the line was crossed: the share of the distance driven before the line.
+        const before = this.track.length - previousS;
+        const travelled = before + kart.s;
+        const crossTime = this.time - dt * (travelled > 0 ? 1 - before / travelled : 0);
         if (kart.lap > 1 && !kart.finished) {
-          const lapTime = this.time - kart.lapStartTime;
+          const lapTime = crossTime - kart.lapStartTime;
           kart.lapTimes.push(lapTime);
-          kart.lapStartTime = this.time;
+          kart.lapStartTime = crossTime;
           if (kart.lap <= this.laps) {
             this.emit({ type: 'lap', kartId: kart.id, lap: kart.lap, lapTime });
           }
         }
         if (kart.lap > this.laps && !kart.finished && this.phase === 'racing') {
-          this.finish(kart);
+          this.finishers.push({ kart, time: crossTime });
         }
       }
     } else if (ds > half) {
@@ -397,17 +418,26 @@ export class Race implements RaceView {
     }
   }
 
-  private finish(kart: Kart): void {
+  /** Hands out the places of everyone who crossed the line in this step, in the order they crossed it. */
+  private awardFinishes(): void {
+    this.finishers.sort((a, b) => a.time - b.time);
+    for (const { kart, time } of this.finishers) {
+      this.finish(kart, time);
+    }
+    this.finishers = [];
+  }
+
+  private finish(kart: Kart, time: number): void {
     this.finishCount++;
     kart.finished = true;
     kart.place = this.finishCount;
-    kart.finishTime = this.time;
+    kart.finishTime = time;
     kart.item = null;
     kart.pendingItem = null;
     kart.rouletteTimer = 0;
-    this.emit({ type: 'finish', kartId: kart.id, place: kart.place, time: this.time });
+    this.emit({ type: 'finish', kartId: kart.id, place: kart.place, time });
     if (kart.isPlayer) {
-      this.playerFinishTime = this.time;
+      this.playerFinishTime = time;
     }
   }
 
@@ -449,12 +479,12 @@ export class Race implements RaceView {
         continue;
       }
       for (const kart of this.karts) {
-        if (distanceSq(kart.pos, egg.pos) > radiusSq) {
+        if (kart.finished || distanceSq(kart.pos, egg.pos) > radiusSq) {
           continue;
         }
         egg.respawn = ITEMS.eggRespawnSeconds;
         this.emit({ type: 'eggBreak', eggIndex: egg.index, kartId: kart.id, pos: { ...egg.pos } });
-        if (kart.item === null && kart.rouletteTimer === 0 && !kart.finished) {
+        if (kart.item === null && kart.rouletteTimer === 0) {
           kart.rouletteTimer = ITEMS.rouletteSeconds;
           kart.pendingItem = rollItem(this.rng, kart.place, this.karts.length);
         }
@@ -495,7 +525,7 @@ export class Race implements RaceView {
       if (alive) {
         const hitDist = KART.radius + radius;
         for (const kart of this.karts) {
-          if (kart.id === p.ownerId && p.age < ITEMS.ownerGrace) {
+          if (kart.finished || (kart.id === p.ownerId && p.age < ITEMS.ownerGrace)) {
             continue;
           }
           if (distanceSq(kart.pos, p.pos) <= hitDist * hitDist) {

@@ -51,6 +51,10 @@ export class GameRenderer {
   private demoTimer = 0;
   private hitFlash = 0;
   private quality: RenderQuality = 'high';
+  /** Bloom and the composer render into half float targets, not every GPU can do that. */
+  readonly supportsHighQuality: boolean;
+  /** Race events wait here until the karts of the frame are placed, effects then start at the right spot. */
+  private pendingEvents: RaceEvent[] = [];
   private readonly container: HTMLElement;
 
   constructor(container: HTMLElement) {
@@ -65,6 +69,9 @@ export class GameRenderer {
     this.renderer.info.autoReset = false;
     this.renderer.domElement.classList.add('game-canvas');
     container.appendChild(this.renderer.domElement);
+
+    const extensions = this.renderer.extensions;
+    this.supportsHighQuality = extensions.has('EXT_color_buffer_float') || extensions.has('EXT_color_buffer_half_float');
 
     this.camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.1, 3000);
     this.rig = new CameraRig(this.camera);
@@ -91,7 +98,7 @@ export class GameRenderer {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     const pixelRatio = this.renderer.getPixelRatio();
-    this.post.setSize(width * pixelRatio, height * pixelRatio);
+    this.post.setSize(width, height, pixelRatio);
     this.effects?.setViewportHeight(height * pixelRatio, BASE_FOV);
   }
 
@@ -131,20 +138,31 @@ export class GameRenderer {
     this.entities = new EntitiesView(race, mode === 'race' ? focusId : null);
     this.effects = new EffectsView(race, this.entities);
     this.scene.add(this.entities.group, this.effects.group);
+    this.pendingEvents = [];
+    this.hitFlash = 0;
+    (this.post.speed.uniforms.uTint!.value as THREE.Color).setRGB(0, 0, 0);
+    this.post.speed.uniforms.uStrength!.value = 0;
     this.rig.reset();
     this.resize();
   }
 
   handleEvents(events: RaceEvent[]): void {
-    if (!this.effects) {
+    this.pendingEvents.push(...events);
+  }
+
+  private flushEvents(): void {
+    const effects = this.effects;
+    if (!effects) {
+      this.pendingEvents = [];
       return;
     }
-    for (const event of events) {
-      this.effects.handle(event, this.mode === 'race' ? this.focusId : null);
+    for (const event of this.pendingEvents) {
+      effects.handle(event, this.mode === 'race' ? this.focusId : null);
       if (event.type === 'hit' && event.kartId === this.focusId && this.mode === 'race') {
         this.hitFlash = 1;
       }
     }
+    this.pendingEvents = [];
   }
 
   /** Renders one frame. `alpha` interpolates between the last two simulation steps. */
@@ -152,15 +170,19 @@ export class GameRenderer {
     this.renderer.info.reset();
     this.time += dt;
     const race = this.race;
-    if (race && this.entities && this.effects) {
+    // A frame with dt = 0 is a paused frame: keep the scene exactly as it is.
+    if (race && this.entities && this.effects && dt > 0) {
       this.entities.update(alpha, dt, this.time, this.camera.position);
+      this.flushEvents();
       this.effects.update(dt, this.time);
       this.updateCamera(race, dt);
     }
-    this.trackView?.update(dt);
-    this.water?.update(this.time);
-    this.decor?.update(this.time);
-    this.clouds.update(dt);
+    if (dt > 0) {
+      this.trackView?.update(dt);
+      this.water?.update(this.time);
+      this.decor?.update(this.time);
+      this.clouds.update(dt);
+    }
     this.sky.position.copy(this.camera.position);
     if (this.quality === 'high') {
       this.post.composer.render(dt);
@@ -170,7 +192,8 @@ export class GameRenderer {
   }
 
   /** High renders with shadows, bloom and speed blur; low skips them for weak machines. */
-  setQuality(quality: RenderQuality): void {
+  setQuality(requested: RenderQuality): void {
+    const quality = this.supportsHighQuality ? requested : 'low';
     if (quality === this.quality) {
       return;
     }

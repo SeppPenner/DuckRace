@@ -4,13 +4,17 @@ import { CHARACTERS, type CharacterId } from './core/characters';
 import { Game } from './game/Game';
 import type { RaceSettings } from './ui/screens';
 
+/** Three.js needs WebGL 2. */
 function webglAvailable(): boolean {
   try {
-    const canvas = document.createElement('canvas');
-    return Boolean(canvas.getContext('webgl2') ?? canvas.getContext('webgl'));
+    return Boolean(document.createElement('canvas').getContext('webgl2'));
   } catch {
     return false;
   }
+}
+
+function showFatal(root: HTMLElement, message: string): void {
+  root.innerHTML = `<div class="fatal"><h1>DuckRace</h1><p>${message}</p></div>`;
 }
 
 /** URL parameters for testing and sharing, for example ?autostart=1&character=kiki&laps=1. */
@@ -45,7 +49,7 @@ function readOptions(params: URLSearchParams): ConstructorParameters<typeof Game
 
 const root = document.getElementById('app')!;
 if (!webglAvailable()) {
-  root.innerHTML = '<div class="fatal"><h1>DuckRace</h1><p>Dein Browser kann leider kein WebGL. Ohne WebGL können die Enten nicht losfahren.</p></div>';
+  showFatal(root, 'Dein Browser kann leider kein WebGL 2. Ohne WebGL 2 können die Enten nicht losfahren.');
 } else {
   const loading = document.createElement('div');
   loading.className = 'loading';
@@ -54,9 +58,14 @@ if (!webglAvailable()) {
   // Give the browser a frame to paint the loading screen, building the world takes a moment.
   requestAnimationFrame(() =>
     setTimeout(() => {
-      const game = new Game(root, readOptions(new URLSearchParams(window.location.search)));
-      loading.remove();
-      game.start();
+      try {
+        const game = new Game(root, readOptions(new URLSearchParams(window.location.search)));
+        loading.remove();
+        game.start();
+      } catch (error) {
+        console.error(error);
+        showFatal(root, 'Beim Start ist etwas schiefgegangen. Lade die Seite neu oder probiere einen anderen Browser.');
+      }
     }, 30),
   );
 }

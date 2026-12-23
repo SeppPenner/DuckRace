@@ -173,6 +173,25 @@ describe('Kart boosts and hits', () => {
     expect(kart.speed).toBeLessThanOrEqual(KART.maxSpeed + 1e-6);
   });
 
+  it('brakes hard also above the top speed right after a boost', () => {
+    const kart = kartAt(20, 0, 49);
+    drive(kart, PHYSICS_DT, input({ throttle: -1 }));
+    expect(kart.speed).toBeCloseTo(49 - KART.brakeDeceleration * PHYSICS_DT);
+  });
+
+  it('does not let a weak boost stretch a strong one', () => {
+    const kart = kartAt(20, 0, 10);
+    kart.applyBoost(0.1, 1.5, 'tailwind', () => undefined);
+    kart.applyBoost(1, 1.2, 'pad', () => undefined);
+    expect(kart.boostFactor).toBe(1.5);
+    drive(kart, 0.2, input({ throttle: 1 }));
+    expect(kart.boosting).toBe(true);
+    expect(kart.boostFactor).toBe(1.2);
+    drive(kart, 1, input({ throttle: 1 }));
+    expect(kart.boosting).toBe(false);
+    expect(kart.boostFactor).toBe(1);
+  });
+
   it('keeps the stronger factor when boosts overlap', () => {
     const kart = kartAt(20, 0, 10);
     const { events, emit } = collect();

@@ -31,8 +31,8 @@ export class Kart {
   /** Counts down during the little hop at the start of a drift, for the renderer. */
   hopTimer = 0;
 
-  boostTimer = 0;
-  boostFactor = 1;
+  /** Every boost runs out on its own, a weak boost never stretches a strong one. */
+  private boosts: { factor: number; remaining: number }[] = [];
   spinTimer = 0;
   shieldTimer = 0;
   tailwindTimer = 0;
@@ -79,7 +79,17 @@ export class Kart {
   }
 
   get boosting(): boolean {
-    return this.boostTimer > 0;
+    return this.boosts.length > 0;
+  }
+
+  /** Seconds until the last active boost runs out. */
+  get boostTimer(): number {
+    return this.boosts.reduce((max, b) => Math.max(max, b.remaining), 0);
+  }
+
+  /** Top speed multiplier of the strongest active boost, 1 without a boost. */
+  get boostFactor(): number {
+    return this.boosts.reduce((max, b) => Math.max(max, b.factor), 1);
   }
 
   /** The highest speed the kart may currently reach. */
@@ -95,8 +105,7 @@ export class Kart {
   }
 
   applyBoost(duration: number, factor: number, source: BoostSource, emit: EmitEvent): void {
-    this.boostFactor = this.boosting ? Math.max(this.boostFactor, factor) : factor;
-    this.boostTimer = Math.max(this.boostTimer, duration);
+    this.boosts.push({ factor, remaining: duration });
     const cap = KART.maxSpeed * this.speedFactor * this.boostFactor;
     this.speed = Math.min(Math.max(this.speed, 0) + BOOST.kick, cap);
     emit({ type: 'boost', kartId: this.id, source });
@@ -117,8 +126,7 @@ export class Kart {
     this.spinTimer = spinSeconds;
     this.speed *= ITEMS.hitSpeedFactor;
     this.cancelDrift();
-    this.boostTimer = 0;
-    this.boostFactor = 1;
+    this.boosts = [];
     return 'spun';
   }
 
@@ -131,10 +139,10 @@ export class Kart {
 
   private updateTimers(dt: number): void {
     this.hopTimer = Math.max(0, this.hopTimer - dt);
-    this.boostTimer = Math.max(0, this.boostTimer - dt);
-    if (this.boostTimer === 0) {
-      this.boostFactor = 1;
+    for (const boost of this.boosts) {
+      boost.remaining -= dt;
     }
+    this.boosts = this.boosts.filter((b) => b.remaining > 1e-9);
     this.spinTimer = Math.max(0, this.spinTimer - dt);
     this.shieldTimer = Math.max(0, this.shieldTimer - dt);
     this.tailwindTimer = Math.max(0, this.tailwindTimer - dt);
@@ -147,6 +155,10 @@ export class Kart {
     const top = this.topSpeed();
     if (this.spinning) {
       this.speed = approach(this.speed, 0, 30 * dt);
+    } else if (throttle < 0 && this.speed > 0) {
+      // Braking always works, also when a boost just ran out and the kart is over its top speed.
+      const rate = Math.max(KART.brakeDeceleration * -throttle, this.speed > top ? KART.overSpeedDeceleration : 0);
+      this.speed = Math.max(0, this.speed - rate * dt);
     } else if (this.speed > top) {
       const rate = this.surface === 'grass' ? KART.offroadDeceleration : KART.overSpeedDeceleration;
       this.speed = approach(this.speed, top, rate * dt);
@@ -159,11 +171,7 @@ export class Kart {
         this.speed = Math.min(top, this.speed + gain * dt);
       }
     } else if (throttle < 0) {
-      if (this.speed > 0) {
-        this.speed = Math.max(0, this.speed + KART.brakeDeceleration * throttle * dt);
-      } else {
-        this.speed = Math.max(-KART.reverseMaxSpeed, this.speed + 14 * throttle * dt);
-      }
+      this.speed = Math.max(-KART.reverseMaxSpeed, this.speed + 14 * throttle * dt);
     } else {
       this.speed = approach(this.speed, 0, KART.coastDeceleration * dt);
     }
