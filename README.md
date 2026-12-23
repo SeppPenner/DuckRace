@@ -38,6 +38,8 @@ In the **ultra** item mode (menu: Items, Ultra) it gets wild:
 * Spin outs are shorter, and after one a duck blinks and cannot be hit for a moment, so nobody gets hit in a chain
 * Best times are kept apart from the normal mode
 
+![Ultra mode on the sunset track: a water balloon flies, a mega quack hits, every slot is full](docs/images/ultra.jpg)
+
 ## Screenshots
 | Pick a track and a duck | Drifting for a mini turbo |
 | --- | --- |
