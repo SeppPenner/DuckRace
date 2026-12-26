@@ -305,7 +305,7 @@ test('floods the race with items in the ultra mode', async ({ page }) => {
 
 test('switches the language to English and keeps it', async ({ page }) => {
   const errors = trackErrors(page);
-  await page.goto('/');
+  await page.goto('/?quality=low');
   await expect(page.getByTestId('start')).toHaveText("Los geht's!", { timeout: 30_000 });
   await expect(page.locator('html')).toHaveAttribute('lang', 'de');
   await page.getByTestId('language').locator('button[data-value="en"]').click();
