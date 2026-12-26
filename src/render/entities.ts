@@ -264,7 +264,8 @@ export class EntitiesView {
     model.body.rotation.x = view.lean;
     model.body.rotation.z = kart.boosting ? 0.05 : 0;
 
-    const steer = clamp(turnRate / 1.5, -1, 1);
+    // In reverse the kart turns against its front wheels.
+    const steer = clamp((kart.speed < 0 ? -turnRate : turnRate) / 1.5, -1, 1);
     for (const wheel of model.frontWheels) {
       wheel.rotation.y = -steer * 0.45;
     }

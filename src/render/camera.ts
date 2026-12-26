@@ -3,6 +3,8 @@ import { clamp, damp, lerp, lerpAngle, smoothstep } from '../core/math';
 import type { KartPose } from './entities';
 
 export const BASE_FOV = 68;
+/** Camera offset in metres at full shake. */
+const SHAKE_DISTANCE = 0.6;
 
 /**
  * Chase camera with a soft lag, a speed dependent field of view, shake, a
@@ -13,6 +15,8 @@ export class CameraRig {
   private heading = 0;
   private initialised = false;
   private shakeTime = 0;
+  /** Smoothed chase position without the shake, otherwise the shake would add up with every frame. */
+  private readonly follow = new THREE.Vector3();
   private readonly look = new THREE.Vector3();
   private readonly desired = new THREE.Vector3();
 
@@ -41,11 +45,12 @@ export class CameraRig {
     this.desired.set(pose.position.x - Math.cos(angle) * distance, pose.position.y + height, pose.position.z - Math.sin(angle) * distance);
 
     if (!this.initialised) {
-      this.camera.position.copy(this.desired);
+      this.follow.copy(this.desired);
       this.initialised = true;
     } else {
-      this.camera.position.lerp(this.desired, intro < 1 ? damp(6, dt) : damp(10, dt));
+      this.follow.lerp(this.desired, intro < 1 ? damp(6, dt) : damp(10, dt));
     }
+    this.camera.position.copy(this.follow);
 
     const ahead = lerp(0, 5.5, t);
     this.look.set(
@@ -66,12 +71,8 @@ export class CameraRig {
     const angle = time * 0.18;
     const radius = 11 + Math.sin(time * 0.3) * 2;
     this.desired.set(pose.position.x + Math.cos(angle) * radius, pose.position.y + 3.6 + Math.sin(time * 0.25), pose.position.z + Math.sin(angle) * radius);
-    if (!this.initialised) {
-      this.camera.position.copy(this.desired);
-      this.initialised = true;
-    } else {
-      this.camera.position.lerp(this.desired, damp(3, dt));
-    }
+    // The circle is smooth by itself. A lag behind the moving kart would pull the camera into it.
+    this.camera.position.copy(this.desired);
     this.look.set(pose.position.x, pose.position.y + 1.2, pose.position.z);
     this.camera.lookAt(this.look);
     this.camera.fov = lerp(this.camera.fov, 55, damp(2, dt));
@@ -83,7 +84,7 @@ export class CameraRig {
       return;
     }
     this.shakeTime += dt * 40;
-    const s = amount * 0.35;
+    const s = amount * SHAKE_DISTANCE;
     this.camera.position.x += Math.sin(this.shakeTime * 1.3) * s;
     this.camera.position.y += Math.sin(this.shakeTime * 1.7 + 1) * s * 0.6;
     this.camera.position.z += Math.cos(this.shakeTime * 1.1) * s;

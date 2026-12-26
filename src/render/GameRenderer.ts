@@ -68,7 +68,6 @@ export class GameRenderer {
   constructor(container: HTMLElement) {
     this.container = container;
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
@@ -101,6 +100,8 @@ export class GameRenderer {
   }
 
   resize(): void {
+    // The browser zoom and a move to another monitor change the ratio.
+    this.renderer.setPixelRatio(this.quality === 'high' ? Math.min(window.devicePixelRatio, 1.5) : 1);
     const { width, height } = this.size();
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
@@ -226,7 +227,6 @@ export class GameRenderer {
     }
     this.quality = quality;
     const high = quality === 'high';
-    this.renderer.setPixelRatio(high ? Math.min(window.devicePixelRatio, 1.5) : 1);
     this.renderer.shadowMap.enabled = high;
     this.lights.sun.castShadow = high;
     // Only the composer renders into a multisampled target, so only it can blend faded karts smoothly.
