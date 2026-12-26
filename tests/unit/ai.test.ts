@@ -139,6 +139,23 @@ describe('AI driver', () => {
   });
 });
 
+describe('AI egg choice', () => {
+  it.each([-5.8, 5.8])('takes the egg in front of it instead of crossing the road (lateral %d)', (lateral) => {
+    const race = soloRace(OVAL);
+    skipCountdown(race);
+    const kart = race.karts[0]!;
+    // A row on a straight, so that only the egg can ask for steering.
+    const s = race.track.length * 0.02 + 40;
+    race.eggs.forEach((egg, i) => {
+      egg.s = s;
+      egg.pos = race.track.toWorld(s, [-6, -2, 2, 6][i]!);
+    });
+    place(race, kart, s - 35, lateral, 25);
+    const { steer } = new AiDriver(new Rng(1), 0.9).decide(kart, race, PHYSICS_DT);
+    expect(Math.abs(steer)).toBeLessThan(0.2);
+  });
+});
+
 describe('curvatureAhead', () => {
   it('reports right hand corners as positive', () => {
     const race = soloRace(OVAL);

@@ -123,7 +123,9 @@ export class Kart {
   applyBoost(duration: number, factor: number, source: BoostSource, emit: EmitEvent): void {
     this.boosts.push({ factor, remaining: duration });
     const cap = KART.maxSpeed * this.speedFactor * this.boostFactor;
-    this.speed = Math.min(Math.max(this.speed, 0) + BOOST.kick, cap);
+    // The cap limits the kick only: a weaker boost never brakes a kart that is still fast from a stronger one.
+    const speed = Math.max(this.speed, 0);
+    this.speed = Math.max(speed, Math.min(speed + BOOST.kick, cap));
     emit({ type: 'boost', kartId: this.id, source });
   }
 

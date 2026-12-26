@@ -136,9 +136,14 @@ export class AiDriver {
         continue;
       }
       const ahead = view.track.deltaS(kart.s, egg.s);
-      if (ahead > 4 && ahead < 40 && ahead < bestAhead) {
+      if (ahead <= 4 || ahead >= 40 || ahead > bestAhead) {
+        continue;
+      }
+      const eggLateral = view.track.project(egg.pos).lateral;
+      // The eggs of a row are equally far ahead, the one closest to the own line wins.
+      if (best === null || ahead < bestAhead || Math.abs(eggLateral - kart.lateral) < Math.abs(best - kart.lateral)) {
         bestAhead = ahead;
-        best = view.track.project(egg.pos).lateral;
+        best = eggLateral;
       }
     }
     return best ?? lateral;

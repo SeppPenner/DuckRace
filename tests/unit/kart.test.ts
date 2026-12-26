@@ -192,6 +192,13 @@ describe('Kart boosts and hits', () => {
     expect(kart.boostFactor).toBe(1);
   });
 
+  it('is never slowed down by a boost that is weaker than the one before', () => {
+    const fast = KART.maxSpeed * 1.45;
+    const kart = kartAt(20, 0, fast);
+    kart.applyBoost(0.55, DRIFT.boostFactor, 'drift', () => undefined);
+    expect(kart.speed).toBe(fast);
+  });
+
   it('keeps the stronger factor when boosts overlap', () => {
     const kart = kartAt(20, 0, 10);
     const { events, emit } = collect();
