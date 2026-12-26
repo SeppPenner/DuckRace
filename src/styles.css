@@ -1130,6 +1130,13 @@ kbd {
     transform: translateX(-50%);
   }
 
+  /* Out of the way of the headline of an open card. */
+  .overlay:not(.hidden) ~ .mute-button {
+    left: auto;
+    right: 10px;
+    transform: none;
+  }
+
   .touch button {
     font-size: 14px;
   }
@@ -1310,9 +1317,29 @@ kbd {
     padding: 2px 8px;
   }
 
+  .results-table {
+    border-spacing: 0 3px;
+  }
+
+  .results-table .place {
+    font-size: 18px;
+  }
+
   .results-table .avatar svg {
-    width: 36px;
-    height: 30px;
+    width: 28px;
+    height: 24px;
+  }
+
+  /* The way on stays in view when the list has to scroll. */
+  .results .buttons {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    margin-top: 0;
+  }
+
+  .results .btn {
+    min-width: 180px;
   }
 }
 

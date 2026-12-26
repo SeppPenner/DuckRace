@@ -137,7 +137,11 @@ export class Screens {
 
     this.mute = document.createElement('button');
     this.mute.className = 'mute-button';
-    this.mute.addEventListener('click', () => {
+    this.mute.addEventListener('click', (event) => {
+      // After a mouse click Space has to drift again. Keyboard clicks (detail 0) keep the focus.
+      if (event.detail > 0) {
+        this.mute.blur();
+      }
       this.handlers.onInteract();
       this.setMuted(this.handlers.onToggleMute());
     });

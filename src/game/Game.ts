@@ -40,6 +40,8 @@ export class Game {
   /** Keys pressed since the last simulation step, so that a tap shorter than a frame still counts. */
   private readonly tapped = new Set<string>();
   private readonly touch: TouchState = { left: false, right: false, brake: false, drift: false, item: false };
+  /** The same for the touch buttons. */
+  private readonly touchTapped = new Set<keyof TouchState>();
   private touchEnabled = false;
   /** True while the touch buttons drive, keyboard or gamepad input switches it off. */
   private touchDriving = false;
@@ -188,7 +190,7 @@ export class Game {
     this.resultsTimer = null;
     this.lastRecord = null;
     this.keys.clear();
-    this.tapped.clear();
+    this.clearTaps();
     this.sound.startEngine();
     this.sound.startMusic(MUSIC_BPM);
     this.setTouchVisible(true);
@@ -223,7 +225,7 @@ export class Game {
       this.mode = 'race';
       this.screens.showPause(false);
       this.sound.startMusic(this.musicTempo());
-      this.tapped.clear();
+      this.clearTaps();
       this.last = performance.now();
     }
   }
@@ -242,7 +244,7 @@ export class Game {
       let steps = 0;
       while (this.accumulator >= PHYSICS_DT && steps < MAX_STEPS_PER_FRAME) {
         this.lastInput = this.currentInput();
-        this.tapped.clear();
+        this.clearTaps();
         this.race.step(PHYSICS_DT, this.lastInput);
         this.handleEvents(this.race.drainEvents());
         this.accumulator -= PHYSICS_DT;
@@ -272,7 +274,7 @@ export class Game {
     }
     this.renderer.render(this.mode === 'paused' ? 0 : dt, this.lastAlpha);
     if (this.mode === 'race' || this.mode === 'results' || this.mode === 'paused') {
-      this.hud.update(this.race, this.playerId, real);
+      this.hud.update(this.race, this.playerId, this.mode === 'paused' ? 0 : real);
     }
     const player = this.race.player;
     if (player && this.mode !== 'paused' && this.mode !== 'menu') {
@@ -344,7 +346,21 @@ export class Game {
     if (keys.size > 0 || pads.some((p) => p.buttons.some((b) => b.pressed) || Math.abs(p.axes[0] ?? 0) > 0.5)) {
       this.touchDriving = false;
     }
-    return inputFrom(keys, pads, this.touchDriving ? this.touch : undefined);
+    return inputFrom(keys, pads, this.touchDriving ? this.touchState() : undefined);
+  }
+
+  /** The touch buttons that are held or were tapped since the last step. */
+  private touchState(): TouchState {
+    const state = { ...this.touch };
+    for (const key of this.touchTapped) {
+      state[key] = true;
+    }
+    return state;
+  }
+
+  private clearTaps(): void {
+    this.tapped.clear();
+    this.touchTapped.clear();
   }
 
   /** Connected gamepads. A permissions policy can forbid the API, then there simply are none. */
@@ -415,9 +431,20 @@ export class Game {
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
     });
-    window.addEventListener('blur', () => {
+    const leave = (): void => {
       this.keys.clear();
       this.setPaused(true);
+      this.sound.sleep();
+    };
+    window.addEventListener('blur', leave);
+    window.addEventListener('focus', () => this.sound.wake());
+    // Phones hide the page without a blur.
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        leave();
+      } else {
+        this.sound.wake();
+      }
     });
   }
 
@@ -438,6 +465,9 @@ export class Game {
         this.startEngineIfRacing();
         this.touchDriving = true;
         this.touch[key] = down;
+        if (down) {
+          this.touchTapped.add(key);
+        }
         button.classList.toggle('down', down);
       };
       button.addEventListener('pointerdown', set(true));

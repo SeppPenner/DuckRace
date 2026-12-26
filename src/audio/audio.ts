@@ -21,6 +21,8 @@ export class Sound {
   private music: Music | null = null;
   private musicWanted = false;
   private musicBpm = MUSIC_BPM;
+  /** The player looks at something else, the audio clock stands still. */
+  private asleep = false;
 
   constructor() {
     let stored: string | null;
@@ -41,8 +43,22 @@ export class Sound {
     return { context: this.ctx?.state ?? 'none', music: this.music?.playing ?? false, engine: this.engine !== null };
   }
 
+  /** Silences everything while the window is in the background. */
+  sleep(): void {
+    this.asleep = true;
+    void this.ctx?.suspend();
+  }
+
+  wake(): void {
+    this.asleep = false;
+    void this.ctx?.resume();
+  }
+
   /** Call from a user gesture. Safe to call often. */
   unlock(): void {
+    if (this.asleep) {
+      this.wake();
+    }
     if (this.ctx) {
       if (this.ctx.state === 'suspended') {
         void this.ctx.resume();
@@ -243,7 +259,7 @@ export class Sound {
 
   /** Engine pitch follows the speed, the volume follows the throttle. */
   updateEngine(speedRatio: number, throttle: number, boosting: boolean): void {
-    if (!this.engine || !this.ctx) {
+    if (!this.engine || !this.ctx || this.asleep) {
       return;
     }
     const t = this.ctx.currentTime;
@@ -256,6 +272,9 @@ export class Sound {
 
   /** One tick of the item roulette, the game calls it while the roulette spins. */
   tick(index: number): void {
+    if (this.asleep) {
+      return;
+    }
     this.tone('square', 1500 + (index % 12) * 40, 1500 + (index % 12) * 40, 0.03, 0.05, 0, 3000);
   }
 
@@ -265,6 +284,10 @@ export class Sound {
 
   /** Plays the sound of a race event. `focusId` is the player kart, its events are loud. */
   play(event: RaceEvent, focusId: number | null): void {
+    // On the standing clock the sounds would pile up and all start at once on return.
+    if (this.asleep) {
+      return;
+    }
     const mine = (id: number): boolean => id === focusId;
     switch (event.type) {
       case 'countdown':

@@ -24,6 +24,7 @@ interface HookState {
     x: number;
     z: number;
     heading: number;
+    drifting: boolean;
   } | null;
 }
 
@@ -127,6 +128,33 @@ test('pauses and resumes with Escape', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('pause')).toBeHidden();
   await page.waitForFunction((t) => (window.__duckrace?.state().time ?? 0) > t, paused.time);
+});
+
+test('drifts with Space after a click on the sound button', async ({ page }) => {
+  await page.goto('/?autostart=1&quality=low');
+  await waitForRacing(page);
+  const mute = page.locator('.mute-button');
+  await mute.click();
+  const icon = (await mute.textContent()) ?? '';
+  await page.keyboard.down('ArrowUp');
+  await page.waitForFunction(() => (window.__duckrace?.state().player?.speed ?? 0) > 20, null, { timeout: 20_000 });
+  await page.keyboard.down('ArrowRight');
+  await page.keyboard.down('Space');
+  await page.waitForFunction(() => window.__duckrace?.state().player?.drifting === true, null, { timeout: 5_000 });
+  await page.keyboard.up('Space');
+  await expect(mute).toHaveText(icon);
+});
+
+test('is silent in the background and pauses the race', async ({ page }) => {
+  await page.goto('/?quality=low');
+  await page.getByTestId('start').click({ timeout: 30_000 });
+  await waitForRacing(page);
+  await page.waitForFunction(() => window.__duckrace?.state().audio.context === 'running');
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await page.waitForFunction(() => window.__duckrace?.state().audio.context === 'suspended');
+  expect((await state(page)).mode).toBe('paused');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.waitForFunction(() => window.__duckrace?.state().audio.context === 'running');
 });
 
 test('fires an item', async ({ page }) => {
@@ -327,6 +355,30 @@ test.describe('on a phone', () => {
     deviceScaleFactor: phone.deviceScaleFactor,
     isMobile: phone.isMobile,
     hasTouch: phone.hasTouch,
+  });
+
+  test('fires an item on a tap that is shorter than a frame', async ({ page }) => {
+    await page.goto('/?autostart=1&quality=low');
+    await waitForRacing(page);
+    await page.evaluate(() => {
+      window.__duckrace!.giveItem('shield');
+      const button = document.querySelector('.touch button[data-key="item"]')!;
+      button.dispatchEvent(new PointerEvent('pointerdown', { cancelable: true }));
+      button.dispatchEvent(new PointerEvent('pointerup', { cancelable: true }));
+    });
+    await page.waitForFunction(() => window.__duckrace?.state().player?.items.length === 0, null, { timeout: 5_000 });
+  });
+
+  test('shows the whole way on in the results', async ({ page }) => {
+    test.setTimeout(150_000);
+    await page.setViewportSize({ width: 667, height: 375 });
+    await page.goto('/?autostart=1&autopilot=1&laps=1&speed=8&quality=low&seed=4');
+    await expect(page.getByTestId('results')).toBeVisible({ timeout: 120_000 });
+    await expect(page.getByTestId('again')).toBeInViewport({ ratio: 1 });
+    const title = (await page.getByTestId('results').locator('h2').boundingBox())!;
+    const mute = (await page.locator('.mute-button').boundingBox())!;
+    const apart = mute.x >= title.x + title.width || mute.y >= title.y + title.height;
+    expect(apart).toBe(true);
   });
 
   test('shows touch buttons, accelerates on its own and steers by touch', async ({ page }) => {

@@ -21,6 +21,10 @@ describe('formatGap', () => {
   it('shows the gap to the winner', () => {
     expect(formatGap(101.5, 100)).toBe('+1.50');
     expect(formatGap(100, 100)).toBe('');
+    // Matches the difference of the times on display, 1:41.45 and 1:40.45.
+    expect(formatGap(101.459, 100.451)).toBe('+1.00');
+    expect(formatGap(101.451, 100.459)).toBe('+1.00');
+    expect(formatGap(100.0045, 100)).toBe('');
     expect(formatGap(null, 100)).toBe('');
     expect(formatGap(100, null)).toBe('');
   });

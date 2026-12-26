@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type RecordStorage, recordFor, submitRecord } from '../../src/ui/records';
+import { type RecordStorage, recordFor, submitRecord, withVisitFallback } from '../../src/ui/records';
 
 function memory(initial: Record<string, string> = {}): RecordStorage & { data: Record<string, string> } {
   const data = { ...initial };
@@ -49,6 +49,29 @@ describe('records', () => {
     expect(submitRecord('pond-park', null, [], true, storage)).toMatchObject({ newRace: false, newLap: false });
     const odd = memory({ 'duckrace.records': JSON.stringify({ 'pond-park': { race: -3, lap: 'x' } }) });
     expect(recordFor('pond-park', odd)).toEqual({ race: null, lap: null });
+  });
+
+  it('keeps records for the visit when the storage is blocked or full', () => {
+    const blocked = withVisitFallback(() => {
+      throw new Error('blocked');
+    });
+    const full = withVisitFallback(() => ({
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('quota');
+      },
+    }));
+    for (const storage of [blocked, full]) {
+      expect(submitRecord('pond-park', 100, [33], true, storage)).toMatchObject({ newRace: true, newLap: true });
+      expect(submitRecord('pond-park', 120, [40], true, storage)).toMatchObject({ newRace: false, newLap: false });
+      expect(recordFor('pond-park', storage)).toEqual({ race: 100, lap: 33 });
+    }
+  });
+
+  it('uses the real storage when it works', () => {
+    const real = memory();
+    submitRecord('pond-park', 100, [33], true, withVisitFallback(() => real));
+    expect(recordFor('pond-park', real)).toEqual({ race: 100, lap: 33 });
   });
 
   it('survives storage that refuses to write', () => {

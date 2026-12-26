@@ -68,17 +68,41 @@ export function submitRecord(
     try {
       storage.setItem(KEY, JSON.stringify(all));
     } catch {
-      // Without storage the record lasts for this visit only.
+      // A storage that refuses to write must not break the results.
     }
   }
   return { record, newRace, newLap };
 }
 
-/** Local storage if the browser allows it. */
-export function browserStorage(): RecordStorage | null {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
+/** Wraps a storage that may be blocked or full. What it does not take is kept in memory for this visit. */
+export function withVisitFallback(open: () => RecordStorage): RecordStorage {
+  const visit = new Map<string, string>();
+  return {
+    getItem: (key) => {
+      const kept = visit.get(key);
+      if (kept !== undefined) {
+        return kept;
+      }
+      try {
+        return open().getItem(key);
+      } catch {
+        return null;
+      }
+    },
+    setItem: (key, value) => {
+      try {
+        open().setItem(key, value);
+        visit.delete(key);
+      } catch {
+        visit.set(key, value);
+      }
+    },
+  };
+}
+
+const storage = withVisitFallback(() => window.localStorage);
+
+/** Local storage, or a replacement for this visit if the browser blocks it. */
+export function browserStorage(): RecordStorage {
+  return storage;
 }
